@@ -21,3 +21,16 @@ async def create_user_service(conn: AsyncConnection, data: UserCreate) -> UserRe
             query, data.model_dump()
         )  # model_dump converts (pydantic model in to dict)
         return await cur.fetchone()
+
+
+async def get_user_service(id: int, conn: AsyncConnection) -> UserResponse:
+    query = """
+            SELECT *
+            FROM users
+            WHERE id = %s;
+            """
+
+    async with conn.cursor(row_factory=class_row(UserResponse)) as cur:
+        await cur.execute(query, (id,))
+        user = await cur.fetchone()
+        return user

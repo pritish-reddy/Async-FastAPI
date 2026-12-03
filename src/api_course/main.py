@@ -7,7 +7,7 @@ from psycopg import AsyncConnection
 from psycopg.errors import UniqueViolation
 
 from api_course.auth.schemas import UserCreate, UserResponse
-from api_course.auth.service import create_user_service
+from api_course.auth.service import create_user_service, get_user_service
 from api_course.core.db import close, get_conn, open
 
 DBConn = Annotated[AsyncConnection, Depends(get_conn)]
@@ -37,6 +37,14 @@ async def create_user(payload: UserCreate, conn: DBConn):
             detail="A user with this email already exists",
         )
 
+@app.get("/users/{user_id}", response_model=UserResponse)
+async def get_user(user_id : int, conn: DBConn):
+    user = await get_user_service(user_id, conn)
+
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="User not found")
+
+    return user
 
 @app.get("/")
 async def root():
