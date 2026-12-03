@@ -18,3 +18,14 @@ async def create_post_service(data: CreatePost, conn: AsyncConnection) -> PostOu
     async with conn.cursor(row_factory=class_row(PostOutput)) as cur:
         await cur.execute(query, (data.model_dump()))
         return await cur.fetchone()
+
+
+async def get_post_service(user_id: int, conn: AsyncConnection) -> PostOutput:
+    query = """
+            SELECT * FROM posts
+            WHERE user_id = %s;
+            """
+
+    async with conn.cursor(row_factory=class_row(PostOutput)) as cur:
+        await cur.execute(query, (user_id,))
+        return await cur.fetchall()
