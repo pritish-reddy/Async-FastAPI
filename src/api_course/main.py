@@ -1,0 +1,47 @@
+from contextlib import asynccontextmanager
+from typing import Annotated
+
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, status
+from psycopg import AsyncConnection
+from psycopg.errors import UniqueViolation
+
+from api_course.auth.schemas import UserCreate, UserResponse
+from api_course.auth.service import create_user_service
+from api_course.core.db import close, get_conn, open
+
+DBConn = Annotated[AsyncConnection, Depends(get_conn)]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await open()
+    yield
+    await close()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.post(
+    "/users",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_user(payload: UserCreate, conn: DBConn):
+    try:
+        return await create_user_service(conn, payload)
+    except UniqueViolation:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email already exists",
+        )
+
+
+@app.get("/")
+async def root():
+    return {"message": "Hello World"}
+
+
+def main():
+    uvicorn.run("api_course.main:app", host="127.0.0.1", port=8000, reload=True)
