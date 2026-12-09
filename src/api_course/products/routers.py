@@ -1,8 +1,9 @@
 from fastapi import APIRouter, status
 
-from api_course.main import DBSession
+from api_course.db import DBSession
 from api_course.products import services
-from api_course.products.schemas import ProductCreate, ProductResponse
+from api_course.products.dependencies import ValidProduct
+from api_course.products.schemas import ProductCreate, ProductResponse, ProductUpdate
 
 router = APIRouter(
     prefix="/products",
@@ -10,13 +11,27 @@ router = APIRouter(
 )
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED, response_model=ProductResponse)
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=ProductResponse)
 async def create_product(payload: ProductCreate, session: DBSession) -> ProductResponse:
     product = await services.create_product(session, payload)
     return ProductResponse.model_validate(product)
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
-async def get_product(payload: int, session: DBSession) -> ProductCreate:
-    product = services.get_product(session, payload)
+async def get_product(product: ValidProduct) -> ProductResponse:
     return ProductResponse.model_validate(product)
+
+
+@router.patch("/{product_id}", response_model=ProductResponse)
+async def update_product(
+    payload: ProductUpdate, product: ValidProduct, session: DBSession
+) -> ProductResponse:
+    updated_product = await services.update_product(session, payload, product)
+    return ProductResponse.model_validate(updated_product)
+
+
+@router.delete("/{product_id}", status_code=status.HTTP_200_OK)
+async def delete_product(product: ValidProduct, session: DBSession) -> dict[str, str]:
+    sku = product.sku
+    await services.delete_product(session, product)
+    return {"message": f"deleted product {sku}"}

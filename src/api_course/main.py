@@ -1,16 +1,12 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
 
 import uvicorn
-from fastapi import Depends, FastAPI
+from fastapi import FastAPI
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from api_course.db import engine, get_session
+from api_course.db import DBSession, engine
 from api_course.exception_handlers import register_exception_handler
 from api_course.products.routers import router as product_router
-
-DBSession = Annotated[AsyncSession, Depends(get_session)]
 
 
 @asynccontextmanager
