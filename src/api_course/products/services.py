@@ -63,6 +63,19 @@ async def update_product(
     return product
 
 
-async def delete_product(session : AsyncSession, product : Product) -> None:
+async def delete_product(session: AsyncSession, product: Product) -> None:
     product.is_active = False
     await session.commit()
+
+
+async def list_all_products(
+    session: AsyncSession, limit: int, offset: int
+) -> list[Product]:
+    stmt = (
+        select(Product)
+        .where(Product.is_active.is_(True))
+        .order_by(Product.id.asc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list((await session.scalars(stmt)).all())

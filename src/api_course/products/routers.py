@@ -1,4 +1,6 @@
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
 
 from api_course.db import DBSession
 from api_course.products import services
@@ -15,6 +17,16 @@ router = APIRouter(
 async def create_product(payload: ProductCreate, session: DBSession) -> ProductResponse:
     product = await services.create_product(session, payload)
     return ProductResponse.model_validate(product)
+
+
+@router.get("", response_model=list[ProductResponse])
+async def list_all_products(
+    session: DBSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ProductResponse]:
+    products = await services.list_all_products(session, limit=limit, offset=offset)
+    return [ProductResponse.model_validate(product) for product in products]
 
 
 @router.get("/{product_id}", response_model=ProductResponse)
