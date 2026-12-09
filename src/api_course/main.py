@@ -7,6 +7,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api_course.db import engine, get_session
+from api_course.exception_handlers import register_exception_handler
+from api_course.products.routers import router as product_router
 
 DBSession = Annotated[AsyncSession, Depends(get_session)]
 
@@ -19,7 +21,10 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(title="E-commerce API", lifespan=lifespan)
+register_exception_handler(app)
+
+app.include_router(product_router)
 
 
 @app.get("/health/db")
