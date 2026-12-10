@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api_course.inventory.models import Inventory
 from api_course.products.exceptions import DuplicateSKUError, ProductNotFoundError
 from api_course.products.models import Product
 from api_course.products.schemas import ProductCreate, ProductUpdate
@@ -15,6 +16,10 @@ async def create_product(session: AsyncSession, data: ProductCreate) -> Product:
 
     product = Product(**data.model_dump())
     session.add(product)
+    await session.flush()
+
+    inventory = Inventory(product_id=product.id, available_quantity=0)
+    session.add(inventory)
 
     try:
         await session.commit()

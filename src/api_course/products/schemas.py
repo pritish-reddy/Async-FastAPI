@@ -14,6 +14,7 @@ class ProductCreate(BaseModel):
 
 
 class ProductResponse(DBEntity):
+    id: int
     name: str
     sku: str
     description: str | None
@@ -23,15 +24,15 @@ class ProductResponse(DBEntity):
 
 
 class ProductUpdate(BaseModel):
-    name : str | None = Field(default=None,min_length=3, max_length=200)
-    sku : str | None = Field(default=None,min_length=3, max_length=50)
-    description : str | None = Field(default=None,min_length=3, max_length=200)
-    price : Decimal | None = Field(default=None,gt=0, max_digits=12, decimal_places=2)
-    is_active : bool | None = None
+    name: str | None = Field(default=None, min_length=3, max_length=200)
+    sku: str | None = Field(default=None, min_length=3, max_length=50)
+    description: str | None = Field(default=None, min_length=3, max_length=200)
+    price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
+    is_active: bool | None = None
 
     @field_validator("name", "sku", "price")
     @classmethod
-    def reject_explicit_none(cls,v):
+    def reject_explicit_none(cls, v):
         if v is None:
             raise ValueError("Field cannot be null")
         return v

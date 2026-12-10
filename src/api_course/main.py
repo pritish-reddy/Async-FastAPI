@@ -6,7 +6,10 @@ from sqlalchemy import text
 
 from api_course.db import DBSession, engine
 from api_course.exception_handlers import register_exception_handler
+from api_course.inventory.routers import router as inventory_router
+from api_course.orders.routers import router as order_router
 from api_course.products.routers import router as product_router
+from api_course.users.routers import router as user_router
 
 
 @asynccontextmanager
@@ -21,6 +24,9 @@ app = FastAPI(title="E-commerce API", lifespan=lifespan)
 register_exception_handler(app)
 
 app.include_router(product_router)
+app.include_router(order_router)
+app.include_router(user_router)
+app.include_router(inventory_router)
 
 
 @app.get("/health/db")

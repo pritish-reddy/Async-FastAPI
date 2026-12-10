@@ -1,16 +1,18 @@
-# E-commerce Catalog API
+# E-commerce Backend API
 
-A FastAPI and PostgreSQL backend built as part of an async backend engineering course. The current milestone is a working local product catalog with CRUD, soft deletion, and a versioned database schema.
+A FastAPI and PostgreSQL backend built as part of an async backend engineering course. The project has a local product catalog and now supports inventory management and atomic order creation.
 
-**Course progress** · 5 of 12 lessons completed. The next lesson covers transactions, isolation, and concurrency. [Full course roadmap](COURSE_PROGRESS.md)
+**Course progress** · 5 of 12 lessons completed (41.7%). Lesson 6 covers transactions, isolation, and concurrency. The implementation is in place and final acceptance is pending. Once verified, progress reaches 6 of 12 lessons (50%), followed by joins, relationships, and eager loading in Lesson 7. [Full course roadmap](COURSE_PROGRESS.md)
 
 ## What’s implemented
 
 - **Async database access** with a shared SQLAlchemy engine and connection pool, one session per request, and engine cleanup on shutdown.
 - **Product catalog** with separate Pydantic request and response schemas, partial updates, and paginated reads that show only active products.
-- **Database constraints** for unique SKUs and positive prices. Prices use Python `Decimal` and PostgreSQL `NUMERIC(12, 2)`.
+- **Inventory management** with zero stock for newly created products and atomic restocking with PostgreSQL upserts.
+- **Atomic checkout** with one transaction for stock deductions, the order, and its line items. PostgreSQL runs at `READ COMMITTED`. Checkout locks active product rows and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
+- **Historical prices** with server-side `Decimal` calculations and PostgreSQL `NUMERIC`. Each order item stores its unit price at checkout. Database constraints enforce unique SKUs, positive product prices and order quantities, and nonnegative stock.
 - **Application error responses** with a readable `detail` and a stable `error_code`, such as `DUPLICATE_SKU` or `PRODUCT_NOT_FOUND`.
-- **Initial Alembic migration** that creates the `products` table.
+- **Alembic revisions** for the catalog, users, inventory, orders, and order items.
 
 ## Run locally
 
@@ -49,6 +51,8 @@ curl -fsS 'http://127.0.0.1:8000/products?limit=10&offset=0'
 
 The health check returns `{"database":true}` when PostgreSQL responds. The first create returns `201`, and the product appears in the list. Reusing the SKU returns `409`.
 
+To try checkout in Swagger UI, use `POST /users` to create a local buyer and copy the returned `id`. Copy the product’s `id` from the catalog, add stock with `POST /inventory`, and submit `POST /orders/{user_id}` with an `items` array containing that `product_id` and a positive `quantity`. A successful checkout returns `201` with the order ID, pending status, and total. `GET /inventory/{product_id}` shows the remaining stock.
+
 ## API endpoints
 
 | Method | Path | Success | Behavior |
@@ -59,6 +63,11 @@ The health check returns `{"database":true}` when PostgreSQL responds. The first
 | `GET` | `/products/{product_id}` | `200` | Fetch an active product. Missing or inactive products return `404`. |
 | `PATCH` | `/products/{product_id}` | `200` | Update supplied fields. Send `description: null` to clear the description. |
 | `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive and return a confirmation message. |
+| `POST` | `/users` | `201` | Create a local buyer with an email address. |
+| `POST` | `/inventory` | `201` | Add `available_quantity` units to the given `product_id`. |
+| `GET` | `/inventory` | `200` | List inventory rows with `limit` and `offset`. |
+| `GET` | `/inventory/{product_id}` | `200` | Read stock for an active product with an inventory row. |
+| `POST` | `/orders/{user_id}` | `201` | Create a pending order and deduct inventory in the same transaction. |
 
 Soft-deleted products disappear from catalog reads, and their SKUs remain reserved by the database’s unique constraint.
 
@@ -69,12 +78,20 @@ Soft-deleted products disappear from catalog reads, and their SKUs remain reserv
 | [`src/api_course/main.py`](src/api_course/main.py) | FastAPI app, lifespan, and database health endpoint |
 | [`src/api_course/db.py`](src/api_course/db.py) | Async engine, session factory, and shared ORM base |
 | [`src/api_course/products/`](src/api_course/products/) | Product routes, schemas, model, and database operations |
+| [`src/api_course/inventory/`](src/api_course/inventory/) | Inventory model, stock adjustments, and atomic deductions |
+| [`src/api_course/orders/`](src/api_course/orders/) | Order and line-item models, checkout transaction, and API schemas |
 | [`src/api_course/exception_handlers.py`](src/api_course/exception_handlers.py) | JSON responses for application errors |
-| [`src/api_course/users/`](src/api_course/users/) | User ORM model |
+| [`src/api_course/users/`](src/api_course/users/) | Local buyer creation and user ORM model |
 | [`alembic/versions/`](alembic/versions/) | Database migration revisions |
+
+## Lesson 6 verification
+
+Manual PostgreSQL checks confirmed that two overlapping checkouts for the last unit create one order and leave zero stock. A later item’s stock shortage rolls back the earlier deduction and leaves no order. Checkout also rejected a product after waiting for its concurrent deactivation to commit.
+
+Full acceptance and automated regression tests are pending. Stock shortages currently return a generic `400` with `APP_ERROR`, and checkout combines repeated product IDs. Rejecting duplicate IDs and returning a stock-specific error are part of the remaining Lesson 6 work.
 
 ## Current limits
 
-- Product responses currently omit `id`, so the create and list responses alone can’t supply the ID required by the detail, update, and delete routes.
-- PATCH validation for `is_active: null` and classification of database constraint errors still need work.
-- Catalog writes are unauthenticated and intended for local development. The migration covers the catalog table, and automated integration tests are pending.
+- Catalog products created before the inventory revision may need an inventory row. The restock endpoint can initialize it.
+- Catalog and checkout routes are for local development and currently allow unauthenticated writes.
+- Payments, reservation expiry, request idempotency, and reusable transaction retries are deferred.

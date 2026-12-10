@@ -7,7 +7,10 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from api_course.db import DATABASE, Base
+from api_course.inventory.models import Inventory
+from api_course.orders.models import Order, OrderItem
 from api_course.products.models import Product
+from api_course.users.models import User
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
