@@ -8,35 +8,48 @@ from api_course.inventory.schemas import InventorySummary
 
 
 class ProductCreate(BaseModel):
-    name: str = Field(min_length=3, max_length=200)
-    sku: str = Field(min_length=3, max_length=50)
-    description: str | None = Field(min_length=3, max_length=200)
-    price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    name: str = Field(min_length=3, max_length=200, examples=["Desk Lamp"])
+    sku: str = Field(min_length=3, max_length=50, examples=["LAMP-001"])
+    description: str | None = Field(
+        min_length=3, max_length=200, examples=["Adjustable LED desk lamp"]
+    )
+    price: Decimal = Field(gt=0, max_digits=12, decimal_places=2, examples=["29.95"])
 
 
 class ProductSummary(DBEntity):
-    id: int
-    name: str
-    sku: str
+    id: int = Field(examples=[1])
+    name: str = Field(examples=["Desk Lamp"])
+    sku: str = Field(examples=["LAMP-001"])
 
 
 class ProductResponse(ProductSummary):
-    description: str | None
-    price: Decimal
-    is_active: bool
-    created_at: datetime
+    description: str | None = Field(examples=["Adjustable LED desk lamp"])
+    price: Decimal = Field(examples=["29.95"])
+    is_active: bool = Field(examples=[True])
+    created_at: datetime = Field(examples=["2026-01-15T10:00:00Z"])
 
 
 class ProductDetailResponse(ProductResponse):
-    inventory: InventorySummary | None
+    inventory: InventorySummary | None = Field(examples=[{"stock": 15}])
 
 
 class ProductUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=3, max_length=200)
-    sku: str | None = Field(default=None, min_length=3, max_length=50)
-    description: str | None = Field(default=None, min_length=3, max_length=200)
-    price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
-    is_active: bool | None = None
+    name: str | None = Field(
+        default=None, min_length=3, max_length=200, examples=["Desk Lamp"]
+    )
+    sku: str | None = Field(
+        default=None, min_length=3, max_length=50, examples=["LAMP-001"]
+    )
+    description: str | None = Field(
+        default=None,
+        min_length=3,
+        max_length=200,
+        examples=["LED desk lamp with three brightness levels"],
+    )
+    price: Decimal | None = Field(
+        default=None, gt=0, max_digits=12, decimal_places=2, examples=["34.95"]
+    )
+    is_active: bool | None = Field(default=None, examples=[True])
 
     @field_validator("name", "sku", "price", "is_active")
     @classmethod
