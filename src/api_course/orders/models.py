@@ -101,3 +101,4 @@ Index(
     Order.created_at.desc(),
     Order.id.desc(),
 )
+Index("ix_orders_created_at", Order.created_at)

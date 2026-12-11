@@ -43,9 +43,16 @@ def postgres_api(monkeypatch: pytest.MonkeyPatch):
                     schema = f"api_course_test_{uuid4().hex}"
                     await connection.execute(CreateSchema(schema))
                     await connection.execute(
-                        select(func.set_config("search_path", schema, True))
+                        select(
+                            func.set_config("search_path", f"{schema}, public", True)
+                        )
                     )
-                    await connection.run_sync(Base.metadata.create_all)
+                    await connection.exec_driver_sql(
+                        f"CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA {schema}"
+                    )
+                    await connection.run_sync(
+                        Base.metadata.create_all, checkfirst=False
+                    )
                     sessions = async_sessionmaker(
                         connection,
                         expire_on_commit=False,

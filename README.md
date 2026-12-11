@@ -2,7 +2,7 @@
 
 A FastAPI and PostgreSQL backend built as part of an async backend engineering course. The project has a local product catalog and now supports inventory management and atomic order creation.
 
-**Course progress** · 5 of 12 lessons completed (41.7%). Lesson 6 covers transactions, isolation, and concurrency. The implementation is in place and final acceptance is pending. Once verified, progress reaches 6 of 12 lessons (50%), followed by joins, relationships, and eager loading in Lesson 7. [Full course roadmap](COURSE_PROGRESS.md)
+**Engineering checkpoint** · Lesson 9 indexes, query timing, and PostgreSQL benchmark verification are complete. [Course roadmap](COURSE_PROGRESS.md) · [Performance report](docs/performance/lesson-09.md)
 
 ## What’s implemented
 
@@ -30,6 +30,7 @@ Create a `.env` file in the repository root. Replace the example credentials and
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_dev
+DB_SLOW_QUERY_MS=100
 ```
 
 Run the migration before starting the development server.
@@ -113,7 +114,7 @@ Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` 
 
 Order reads return `401` in the running app until authentication supplies a verified customer identity. The integration test supplies identity through FastAPI’s dependency override, which is available only to the test harness. Customer IDs in request headers or query strings do not grant access.
 
-Four integration tests passed on PostgreSQL 18.7. They covered catalog validation, literal wildcard matching, combined filters and stock availability, tied order timestamps, a newer order inserted between cursor requests, cursor validation and customer isolation, and the sales report’s date boundaries, totals, price snapshots, ties and authorization. The index migration was applied and inspected on a disposable database. The measured reads include response serialization.
+Five integration tests passed on PostgreSQL 18.7. They cover catalog filters and literal wildcard matching, cursor pagination and customer isolation, historical sales and admin access, relationship loading, and query timing without SQL or parameter logging. The index migrations passed upgrade, downgrade and re-upgrade on a disposable database. The measured reads include response serialization. [Performance measurements and migration evidence](docs/performance/lesson-09.md)
 
 | Read | SELECTs |
 | --- | ---: |

@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import CheckConstraint, DateTime, Numeric, String, func, true
+from sqlalchemy import CheckConstraint, DateTime, Index, Numeric, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api_course.db import Base
@@ -40,3 +40,18 @@ class Product(Base):
     items: Mapped[list[OrderItem]] = relationship(
         back_populates="product", lazy="raise"
     )
+
+
+Index(
+    "ix_products_active_name_trgm",
+    Product.name,
+    postgresql_using="gin",
+    postgresql_ops={"name": "gin_trgm_ops"},
+    postgresql_where=Product.is_active.is_(True),
+)
+Index(
+    "ix_products_active_price_id",
+    Product.price,
+    Product.id,
+    postgresql_where=Product.is_active.is_(True),
+)

@@ -12,12 +12,10 @@ Technology: FastAPI, async SQLAlchemy 2.x, PostgreSQL, Psycopg 3, Pydantic v2, P
 
 ## Current checkpoint
 
-- Lessons completed: 5 of 12.
-- Learning progress: 41.7%.
-- Current milestone: Product Catalog CRUD.
-- Next lesson: Transactions, isolation, and concurrency.
-- Independent implementation checklist: Completed by developer.
-- Repository review and automated verification: Pending.
+- Latest engineering milestone: Lesson 9 indexes, query optimization, and instrumentation complete.
+- Lesson 9 verification: PostgreSQL benchmarks, migration round trip, and regression checks passed.
+- Latest learner-reported completion: 6 of 12 lessons (50%). Later learner assessments are unrecorded.
+- Next course topic: Pagination, bulk operations, and upserts.
 - Production readiness: Not yet achieved.
 
 Course progress represents learning milestones, not verified project completeness.
@@ -165,7 +163,7 @@ Expected behavior:
 
 These endpoints are currently for local development. Authentication and authorization have not been implemented.
 
-## Remaining course roadmap
+## Lessons 6–12 roadmap
 
 ### Lesson 6 — Transactions, isolation, and concurrency
 
@@ -241,6 +239,8 @@ Engineering concepts:
 ### Lesson 9 — Indexes and query optimization
 
 Goal: Understand database performance using evidence.
+
+Implementation and verification are complete. The index audit, million-row experiment, captured plans, migration round trip, `pg_stat_statements` evidence, and regression results are recorded in the [Lesson 9 performance report](docs/performance/lesson-09.md).
 
 Implementation:
 
@@ -333,14 +333,4 @@ Authentication, payments, Redis, deployment, and operational hardening may requi
 
 ## Immediate next action
 
-Review the implementation of Lessons 1–5 against AGENTS.md and this checkpoint.
-
-Inspect the actual repository instead of assuming every expected component exists.
-
-Do not implement Lesson 6.
-
-Do not rewrite the developer's code.
-
-Report findings, architectural problems, verification results, and a prioritized correction checklist.
-
-Wait for the developer to resolve important issues before proceeding with transaction and concurrency implementation.
+Use the Lesson 9 report for the learner walkthrough and record the assessment. The catalog filtering and order cursor exercises are already implemented. Use the Lesson 10 scope to identify the remaining bulk operation and upsert exercises.
