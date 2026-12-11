@@ -5,7 +5,13 @@ from fastapi import APIRouter, Path, Query, status
 from api_course.db import DBSession
 from api_course.orders import services
 from api_course.orders.dependencies import OrderCustomerID
-from api_course.orders.schemas import OrderCreate, OrderDetailResponse, OrderResponse
+from api_course.orders.schemas import (
+    OrderCreate,
+    OrderDetailResponse,
+    OrderHistoryPage,
+    OrderHistoryQuery,
+    OrderResponse,
+)
 
 router = APIRouter(
     prefix="/orders",
@@ -22,15 +28,18 @@ async def create_order(
     return await services.create_order(payload, user_id, session)
 
 
-@router.get("", response_model=list[OrderDetailResponse])
+@router.get("", response_model=OrderHistoryPage)
 async def list_order_history(
     session: DBSession,
     customer_id: OrderCustomerID,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    product_id: Annotated[int | None, Query(gt=0)] = None,
-) -> list[OrderDetailResponse]:
+    query: Annotated[OrderHistoryQuery, Query()],
+) -> OrderHistoryPage:
     return await services.list_order_history(
-        session, customer_id=customer_id, limit=limit, product_id=product_id
+        session,
+        customer_id=customer_id,
+        limit=query.limit,
+        product_id=query.product_id,
+        cursor=query.cursor,
     )
 
 

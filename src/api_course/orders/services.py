@@ -1,17 +1,23 @@
 from decimal import Decimal
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import raiseload, selectinload
 
 from api_course.inventory import services
+from api_course.orders.cursor import OrderHistoryCursor
 from api_course.orders.exceptions import (
     BuyerNotFoundError,
     OrderNotFoundError,
     OrderTotalTooLargeError,
 )
 from api_course.orders.models import MAX_ORDER_TOTAL, Order, OrderItem, OrderStatus
-from api_course.orders.schemas import OrderCreate, OrderDetailResponse, OrderResponse
+from api_course.orders.schemas import (
+    OrderCreate,
+    OrderDetailResponse,
+    OrderHistoryPage,
+    OrderResponse,
+)
 from api_course.products.exceptions import ProductNotFoundError
 from api_course.products.models import Product
 from api_course.users.models import User
@@ -115,10 +121,36 @@ async def list_order_history(
     customer_id: int,
     limit: int,
     product_id: int | None = None,
-) -> list[OrderDetailResponse]:
+    cursor: str | None = None,
+) -> OrderHistoryPage:
     stmt = _select_customer_orders(customer_id)
     if product_id is not None:
         stmt = stmt.where(Order.items.any(OrderItem.product_id == product_id))
-    stmt = stmt.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)
-    orders = await session.scalars(stmt)
-    return [OrderDetailResponse.model_validate(order) for order in orders]
+    if cursor is not None:
+        position = OrderHistoryCursor.decode(
+            cursor, customer_id=customer_id, product_id=product_id
+        )
+        stmt = stmt.where(
+            tuple_(Order.created_at, Order.id)
+            < tuple_(position.created_at, position.id)
+        )
+
+    stmt = stmt.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit + 1)
+    orders = (await session.scalars(stmt)).all()
+    has_more = len(orders) > limit
+    page = orders[:limit]
+    next_cursor = None
+    if has_more:
+        last_order = page[-1]
+        next_cursor = OrderHistoryCursor(
+            created_at=last_order.created_at,
+            id=last_order.id,
+            customer_id=customer_id,
+            product_id=product_id,
+        ).encode()
+
+    return OrderHistoryPage(
+        items=[OrderDetailResponse.model_validate(order) for order in page],
+        has_more=has_more,
+        next_cursor=next_cursor,
+    )

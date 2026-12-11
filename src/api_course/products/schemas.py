@@ -1,7 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api_course.config import DBEntity
 from api_course.inventory.schemas import InventorySummary
@@ -31,6 +33,42 @@ class ProductResponse(ProductSummary):
 
 class ProductDetailResponse(ProductResponse):
     inventory: InventorySummary | None = Field(examples=[{"stock": 15}])
+
+
+class ProductSort(StrEnum):
+    NEWEST = "newest"
+    PRICE_ASC = "price_asc"
+    PRICE_DESC = "price_desc"
+
+
+class ProductCatalogQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    search: str | None = Field(default=None, examples=["desk lamp"])
+    min_price: Decimal | None = Field(default=None, ge=0, examples=["10.00"])
+    max_price: Decimal | None = Field(default=None, ge=0, examples=["50.00"])
+    in_stock: bool | None = Field(default=None, examples=[True])
+    sort: ProductSort = ProductSort.NEWEST
+    page: int = Field(default=1, ge=1)
+    limit: int = Field(default=20, ge=1, le=100)
+
+    @model_validator(mode="after")
+    def validate_price_range(self) -> Self:
+        if (
+            self.min_price is not None
+            and self.max_price is not None
+            and self.min_price > self.max_price
+        ):
+            raise ValueError("min_price must be less than or equal to max_price.")
+        return self
+
+
+class ProductCatalogPage(BaseModel):
+    items: list[ProductDetailResponse]
+    total: int = Field(examples=[125])
+    page: int = Field(examples=[1])
+    limit: int = Field(examples=[20])
+    total_pages: int = Field(examples=[7])
 
 
 class ProductUpdate(BaseModel):

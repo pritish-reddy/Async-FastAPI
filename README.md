@@ -7,11 +7,12 @@ A FastAPI and PostgreSQL backend built as part of an async backend engineering c
 ## What’s implemented
 
 - **Async database access** with a shared SQLAlchemy engine and connection pool, one session per request, and engine cleanup on shutdown.
-- **Product catalog** with separate Pydantic request and response schemas, partial updates, and paginated reads that show only active products.
+- **Product catalog** with literal name search, price and stock filters, validated sorting, and numbered pages of active products.
 - **Inventory management** with a zero-stock row created in the same transaction as each new product and atomic restocking with PostgreSQL upserts.
 - **Atomic checkout** with one transaction for stock deductions, the order, and its line items. Checkout uses PostgreSQL’s default `READ COMMITTED` isolation, locks active product rows, and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
 - **Historical prices** with server-side `Decimal` calculations and PostgreSQL `NUMERIC`. Each order item stores its unit price at checkout. Database constraints enforce unique SKUs, positive product prices and order quantities, and nonnegative stock.
-- **Related reads** with customer-scoped order details and history, historical line prices, and stock on product detail.
+- **Related reads** with customer-scoped order details, cursor-paginated order history, historical line prices, and stock on product detail.
+- **Sales analytics** with gross historical merchandise totals and dense product rankings, behind an admin authorization dependency.
 - **Application error responses** with a readable `detail` and a stable `error_code`, such as `DUPLICATE_SKU` or `PRODUCT_NOT_FOUND`.
 - **Alembic revisions** for the catalog, users, inventory, orders, and order items.
 
@@ -47,7 +48,7 @@ curl -fsS http://127.0.0.1:8000/products \
   -H 'Content-Type: application/json' \
   --data '{"name":"Desk Lamp","sku":"LAMP-001","description":null,"price":"29.95"}'
 
-curl -fsS 'http://127.0.0.1:8000/products?limit=10&offset=0'
+curl -fsS 'http://127.0.0.1:8000/products?search=lamp&in_stock=false&sort=price_asc&page=1&limit=10'
 ```
 
 The health check returns `{"database":true}` when PostgreSQL responds. The first create returns `201`, and the product appears in the list. Reusing the SKU returns `409`.
@@ -60,7 +61,7 @@ To try checkout in Swagger UI, use `POST /users` to create a local buyer and cop
 | --- | --- | --- | --- |
 | `GET` | `/health/db` | `200` | Check PostgreSQL connectivity. |
 | `POST` | `/products` | `201` | Create a product. Send `description` as text or `null`. |
-| `GET` | `/products` | `200` | List active products in ascending ID order. `limit` defaults to `20` and accepts `1–100`. `offset` defaults to `0`. |
+| `GET` | `/products` | `200` | Filter and sort active products. Returns `items`, `total`, `page`, `limit`, and `total_pages`. |
 | `GET` | `/products/{product_id}` | `200` | Fetch an active product and its inventory. A missing stock row appears as `inventory: null`. Missing or inactive products return `404`. |
 | `PATCH` | `/products/{product_id}` | `200` | Update supplied fields. Send `description: null` to clear the description. An explicit `is_active: null` returns `422`. |
 | `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive and return a confirmation message. |
@@ -70,9 +71,23 @@ To try checkout in Swagger UI, use `POST /users` to create a local buyer and cop
 | `GET` | `/inventory/{product_id}` | `200` | Read stock for an active product. A missing stock row returns `404 INVENTORY_NOT_FOUND`. |
 | `POST` | `/orders/{id}` | `201` | Use a buyer ID to create a pending order and deduct stock atomically. Each product ID may appear once. |
 | `GET` | `/orders/{id}` | `200` | Use an order ID to fetch the customer’s order with all items and their product summaries. Missing or out-of-scope orders return `404`. |
-| `GET` | `/orders` | `200` | List the customer’s orders newest first, with descending order ID as the tie-breaker. `limit` defaults to `20` and accepts `1–100`. An optional `product_id` filters orders and preserves all their items. |
+| `GET` | `/orders` | `200` | List the customer’s orders newest first. Returns `items`, `has_more`, and `next_cursor`. Supports the `product_id` filter. |
+| `GET` | `/admin/analytics/sales` | `200` | Get gross historical sales metrics for a UTC date range. Requests require verified admin authorization. |
 
 Soft-deleted products disappear from catalog reads, and their SKUs remain reserved by the database’s unique constraint.
+
+### Catalog and order pages
+
+- `GET /products` searches names case-insensitively and treats `%` and `_` literally. Price bounds are inclusive. Sort values are `newest` (default), `price_asc`, and `price_desc`, with product ID breaking ties. `page` starts at `1`, and `limit` defaults to `20` with a maximum of `100`. Send `in_stock=true` for positive stock or `in_stock=false` for zero stock or a missing inventory row. Omit the parameter for both. A missing inventory row appears as `null`.
+- `GET /orders` uses descending `(created_at, id)` order. Pass `next_cursor` as `cursor` to continue, keeping the same `product_id` filter. Malformed cursors and cursors from another customer or filter return `400 INVALID_ORDER_CURSOR`. The query scopes every page to the verified customer. The B-tree index on `(user_id, created_at DESC, id DESC)` supports this access pattern.
+
+### Sales reporting rules
+
+Use inclusive `start_date` and exclusive `end_date` in `YYYY-MM-DD` format. Reports group by the order's creation time at UTC day boundaries because payment and completion timestamps are unavailable. The range must span 1–366 days. Qualifying statuses are `paid`, `processing`, `shipped`, and `delivered`.
+
+Revenue sums each qualifying line’s stored `unit_price × quantity` before any adjustments for taxes, discounts, refunds, or fees. Each qualifying order counts once, and average order value rounds to two decimal places. Empty reports return zero totals and an empty ranking. `top_n` defaults to `5` and accepts 1–100. The report returns up to that many products, with dense ranks by units sold and ascending product ID deciding which products fit at a tie cutoff.
+
+The admin route returns `401` until authentication and admin authorization are wired in. Tests use a FastAPI dependency override to exercise the authorized path.
 
 ## Project structure
 
@@ -83,6 +98,7 @@ Soft-deleted products disappear from catalog reads, and their SKUs remain reserv
 | [`src/api_course/products/`](src/api_course/products/) | Product routes, schemas, model, and database operations |
 | [`src/api_course/inventory/`](src/api_course/inventory/) | Inventory model, stock adjustments, and atomic deductions |
 | [`src/api_course/orders/`](src/api_course/orders/) | Order and line-item models, checkout transaction, and API schemas |
+| [`src/api_course/analytics/`](src/api_course/analytics/) | Admin sales reporting and response schemas |
 | [`src/api_course/exception_handlers.py`](src/api_course/exception_handlers.py) | JSON responses for application errors |
 | [`src/api_course/users/`](src/api_course/users/) | Local buyer creation and user ORM model |
 | [`alembic/versions/`](alembic/versions/) | Database migration revisions |
@@ -93,11 +109,11 @@ Manual checks on PostgreSQL confirmed that a new product gets a zero-stock row a
 
 Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` for an unknown buyer, and `422 ORDER_TOTAL_TOO_LARGE` for totals above `9,999,999,999.99`. Repeated product IDs return `422` during request validation. Full acceptance and automated regression tests are pending.
 
-## Order read verification
+## PostgreSQL verification
 
 Order reads return `401` in the running app until authentication supplies a verified customer identity. The integration test supplies identity through FastAPI’s dependency override, which is available only to the test harness. Customer IDs in request headers or query strings do not grant access.
 
-The PostgreSQL regression test uses two customers with multiple orders and a third customer with no orders. It checks ownership, history order and limits, full item collections after filtering, historical prices after a catalog price change, and both responses for a product without stock. The measured SELECT counts include response serialization.
+Four integration tests passed on PostgreSQL 18.7. They covered catalog validation, literal wildcard matching, combined filters and stock availability, tied order timestamps, a newer order inserted between cursor requests, cursor validation and customer isolation, and the sales report’s date boundaries, totals, price snapshots, ties and authorization. The index migration was applied and inspected on a disposable database. The measured reads include response serialization.
 
 | Read | SELECTs |
 | --- | ---: |
@@ -105,12 +121,14 @@ The PostgreSQL regression test uses two customers with multiple orders and a thi
 | Nonempty order history, with or without a product filter | 2 |
 | Empty order history or out-of-scope order lookup | 1 |
 | Product detail, including products without a stock row | 1 |
+| Nonempty catalog page | 2 |
+| Sales analytics | 1 statement |
 
 Run the test against a disposable local PostgreSQL database with a role that can create schemas. The test creates an isolated schema inside a transaction and rolls it back when it finishes.
 
 ```bash
 API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_test' \
-  uv run pytest -q -s tests/test_related_reads.py
+  uv run pytest -q
 ```
 
 ## Current limits

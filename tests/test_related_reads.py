@@ -1,72 +1,20 @@
 import asyncio
-import os
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import event, func, select, update
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.schema import CreateSchema
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 
-def test_related_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    url = os.environ.get("API_COURSE_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip(
-            "Set API_COURSE_TEST_DATABASE_URL to a disposable PostgreSQL database"
-        )
-    assert make_url(url).drivername == "postgresql+psycopg"
-    monkeypatch.setenv("DATABASE_URL", url)
-    asyncio.run(_run_related_reads(url, monkeypatch))
+def test_related_reads(postgres_api, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run() -> None:
+        async with postgres_api() as (client, sessions, selects):
+            await _check_related_reads(client, sessions, selects, monkeypatch)
 
-
-async def _run_related_reads(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from api_course.db import Base, get_session
-    from api_course.main import app
-
-    engine = create_async_engine(url)
-    selects: list[str] = []
-
-    @event.listens_for(engine.sync_engine, "before_cursor_execute")
-    def record_select(_conn, _cursor, statement, _params, _context, _many):
-        if statement.lstrip().upper().startswith("SELECT"):
-            selects.append(statement)
-
-    try:
-        async with engine.connect() as connection:
-            transaction = await connection.begin()
-            try:
-                schema = f"related_reads_{uuid4().hex}"
-                await connection.execute(CreateSchema(schema))
-                await connection.execute(
-                    select(func.set_config("search_path", schema, True))
-                )
-                await connection.run_sync(Base.metadata.create_all)
-
-                sessions = async_sessionmaker(
-                    connection,
-                    expire_on_commit=False,
-                    join_transaction_mode="create_savepoint",
-                )
-
-                async def test_session():
-                    async with sessions() as session:
-                        yield session
-
-                monkeypatch.setitem(app.dependency_overrides, get_session, test_session)
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(
-                    transport=transport, base_url="http://testserver"
-                ) as client:
-                    await _check_related_reads(client, sessions, selects, monkeypatch)
-            finally:
-                await transaction.rollback()
-    finally:
-        await engine.dispose()
+    asyncio.run(run())
 
 
 async def _check_related_reads(
@@ -173,14 +121,14 @@ async def _check_related_reads(
     missing = await get("/orders/999999", 404, 1)
     assert foreign["error_code"] == missing["error_code"] == "ORDER_NOT_FOUND"
 
-    history = await get("/orders?limit=20", 200, 2)
+    history = (await get("/orders?limit=20", 200, 2))["items"]
     assert [order["id"] for order in history] == [newest, first, older]
     assert history[0]["created_at"] == history[1]["created_at"]
     await get("/orders?limit=0", 422, 0)
     await get("/orders?limit=101", 422, 0)
     await get("/orders?product_id=0", 422, 0)
 
-    filtered = await get(f"/orders?product_id={lamp}&limit=2", 200, 2)
+    filtered = (await get(f"/orders?product_id={lamp}&limit=2", 200, 2))["items"]
     assert [order["id"] for order in filtered] == [first, older]
     assert [[item["product_id"] for item in order["items"]] for order in filtered] == [
         [lamp, cable],
@@ -188,14 +136,20 @@ async def _check_related_reads(
     ]
     assert filtered[1]["items"][1]["product"]["name"] == "Desk Stand"
     limited = await get(f"/orders?product_id={lamp}&limit=1", 200, 2)
+    assert limited["has_more"] and limited["next_cursor"]
+    limited = limited["items"]
     assert [order["id"] for order in limited] == [first]
 
     customer_id = bob
-    bob_history = await get("/orders", 200, 2)
+    bob_history = (await get("/orders", 200, 2))["items"]
     assert [order["id"] for order in bob_history] == [other_newest, other]
     await get(f"/orders/{first}", 404, 1)
     customer_id = carol
-    assert await get("/orders", 200, 1) == []
+    assert await get("/orders", 200, 1) == {
+        "items": [],
+        "has_more": False,
+        "next_cursor": None,
+    }
 
     product = await get(f"/products/{lamp}", 200, 1)
     assert product["price"] == "90.00" and product["inventory"] == {"stock": 17}

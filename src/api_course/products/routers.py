@@ -6,6 +6,8 @@ from api_course.db import DBSession
 from api_course.products import services
 from api_course.products.dependencies import ValidProduct
 from api_course.products.schemas import (
+    ProductCatalogPage,
+    ProductCatalogQuery,
     ProductCreate,
     ProductDetailResponse,
     ProductResponse,
@@ -24,14 +26,11 @@ async def create_product(payload: ProductCreate, session: DBSession) -> ProductR
     return ProductResponse.model_validate(product)
 
 
-@router.get("", response_model=list[ProductResponse])
+@router.get("", response_model=ProductCatalogPage)
 async def list_all_products(
-    session: DBSession,
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[ProductResponse]:
-    products = await services.list_all_products(session, limit=limit, offset=offset)
-    return [ProductResponse.model_validate(product) for product in products]
+    session: DBSession, query: Annotated[ProductCatalogQuery, Query()]
+) -> ProductCatalogPage:
+    return await services.list_all_products(session, query)
 
 
 @router.get("/{product_id}", response_model=ProductDetailResponse)

@@ -3,6 +3,13 @@ from decimal import Decimal
 from api_course.exceptions import AppError, NotFoundError
 
 
+class InvalidOrderCursorError(AppError):
+    error_code = "INVALID_ORDER_CURSOR"
+
+    def __init__(self) -> None:
+        super().__init__("The cursor is invalid for this order history request.")
+
+
 class BuyerNotFoundError(NotFoundError):
     error_code = "BUYER_NOT_FOUND"
 

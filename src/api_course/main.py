@@ -4,6 +4,7 @@ import uvicorn
 from fastapi import FastAPI
 from sqlalchemy import text
 
+from api_course.analytics.routers import router as analytics_router
 from api_course.db import DBSession, engine
 from api_course.exception_handlers import register_exception_handler
 from api_course.inventory.routers import router as inventory_router
@@ -27,6 +28,7 @@ app.include_router(product_router)
 app.include_router(order_router)
 app.include_router(user_router)
 app.include_router(inventory_router)
+app.include_router(analytics_router)
 
 
 @app.get("/health/db")

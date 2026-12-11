@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
@@ -92,3 +93,11 @@ class OrderItem(Base):
     order: Mapped[Order] = relationship(back_populates="items", lazy="raise")
 
     product: Mapped[Product] = relationship(back_populates="items", lazy="raise")
+
+
+Index(
+    "ix_orders_user_created_at_id",
+    Order.user_id,
+    Order.created_at.desc(),
+    Order.id.desc(),
+)

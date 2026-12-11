@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api_course.config import DBEntity
 from api_course.orders.models import OrderStatus
@@ -71,3 +71,17 @@ class OrderDetailResponse(OrderResponse):
             ]
         ]
     )
+
+
+class OrderHistoryQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    limit: int = Field(default=20, ge=1, le=100)
+    product_id: int | None = Field(default=None, gt=0)
+    cursor: str | None = None
+
+
+class OrderHistoryPage(BaseModel):
+    items: list[OrderDetailResponse]
+    has_more: bool = Field(examples=[False])
+    next_cursor: str | None = Field(examples=[None])
