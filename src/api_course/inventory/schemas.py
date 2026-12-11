@@ -11,3 +11,7 @@ class IncreaseStockCreate(BaseModel):
 class InventoryResponse(DBEntity):
     product_id: int
     available_quantity: int
+
+
+class InventorySummary(DBEntity):
+    stock: int = Field(validation_alias="available_quantity")

@@ -1,10 +1,15 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from sqlalchemy import CheckConstraint, DateTime, Numeric, String, func, true
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api_course.db import Base
+
+if TYPE_CHECKING:
+    from api_course.inventory.models import Inventory
+    from api_course.orders.models import OrderItem
 
 
 class Product(Base):
@@ -27,3 +32,11 @@ class Product(Base):
     )
 
     __table_args__ = (CheckConstraint("price > 0", name="ck_products_price"),)
+
+    inventory: Mapped[Inventory | None] = relationship(
+        back_populates="product", lazy="raise"
+    )
+
+    items: Mapped[list[OrderItem]] = relationship(
+        back_populates="product", lazy="raise"
+    )

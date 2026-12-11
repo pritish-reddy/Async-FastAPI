@@ -10,6 +10,13 @@ class BuyerNotFoundError(NotFoundError):
         super().__init__(f"Buyer with ID {user_id} was not found.")
 
 
+class OrderNotFoundError(NotFoundError):
+    error_code = "ORDER_NOT_FOUND"
+
+    def __init__(self, order_id: int) -> None:
+        super().__init__(f"Order with ID {order_id} was not found.")
+
+
 class OrderTotalTooLargeError(AppError):
     status_code = 422
     error_code = "ORDER_TOTAL_TOO_LARGE"

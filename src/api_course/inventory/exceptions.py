@@ -1,4 +1,11 @@
-from api_course.exceptions import ConflictError
+from api_course.exceptions import ConflictError, NotFoundError
+
+
+class InventoryNotFoundError(NotFoundError):
+    error_code = "INVENTORY_NOT_FOUND"
+
+    def __init__(self, product_id: int) -> None:
+        super().__init__(f"Inventory for product {product_id} was not found.")
 
 
 class InsufficientStockError(ConflictError):

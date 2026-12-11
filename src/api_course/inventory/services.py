@@ -2,7 +2,10 @@ from sqlalchemy import Update, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api_course.inventory.exceptions import InsufficientStockError
+from api_course.inventory.exceptions import (
+    InsufficientStockError,
+    InventoryNotFoundError,
+)
 from api_course.inventory.models import Inventory
 from api_course.inventory.schemas import IncreaseStockCreate, InventoryResponse
 from api_course.products.dependencies import valid_product
@@ -56,7 +59,8 @@ async def increase_stock(
 async def get_inventory(session: AsyncSession, product: Product) -> InventoryResponse:
     stmt = select(Inventory).where(Inventory.product_id == product.id)
     inv = await session.scalar(stmt)
-
+    if inv is None:
+        raise InventoryNotFoundError(product.id)
     return InventoryResponse.model_validate(inv)
 
 

@@ -1,11 +1,16 @@
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import joinedload
 
 from api_course.inventory.models import Inventory
 from api_course.products.exceptions import DuplicateSKUError, ProductNotFoundError
 from api_course.products.models import Product
-from api_course.products.schemas import ProductCreate, ProductUpdate
+from api_course.products.schemas import (
+    ProductCreate,
+    ProductDetailResponse,
+    ProductUpdate,
+)
 
 SKU_UNIQUE_CONSTRAINT = "products_sku_key"  # Replace with your exact constraint name
 
@@ -50,6 +55,24 @@ async def get_product(session: AsyncSession, product_id: int) -> Product:
     if not product:
         raise ProductNotFoundError(product_id)
     return product
+
+
+async def get_product_detail(
+    session: AsyncSession, product_id: int
+) -> ProductDetailResponse:
+    stmt = (
+        select(Product)
+        .where(Product.id == product_id, Product.is_active.is_(True))
+        .options(
+            joinedload(Product.inventory).load_only(
+                Inventory.available_quantity, raiseload=True
+            )
+        )
+    )
+    product = await session.scalar(stmt)
+    if product is None:
+        raise ProductNotFoundError(product_id)
+    return ProductDetailResponse.model_validate(product)
 
 
 async def update_product(

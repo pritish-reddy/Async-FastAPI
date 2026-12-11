@@ -1,12 +1,17 @@
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import raiseload, selectinload
 
 from api_course.inventory import services
-from api_course.orders.exceptions import BuyerNotFoundError, OrderTotalTooLargeError
+from api_course.orders.exceptions import (
+    BuyerNotFoundError,
+    OrderNotFoundError,
+    OrderTotalTooLargeError,
+)
 from api_course.orders.models import MAX_ORDER_TOTAL, Order, OrderItem, OrderStatus
-from api_course.orders.schemas import OrderCreate, OrderResponse
+from api_course.orders.schemas import OrderCreate, OrderDetailResponse, OrderResponse
 from api_course.products.exceptions import ProductNotFoundError
 from api_course.products.models import Product
 from api_course.users.models import User
@@ -79,3 +84,41 @@ async def create_order(
 
         await session.refresh(order)
         return OrderResponse.model_validate(order)
+
+
+def _select_customer_orders(customer_id: int) -> Select[Order]:
+    return (
+        select(Order)
+        .where(Order.user_id == customer_id)
+        .options(
+            raiseload("*"),
+            selectinload(Order.items)
+            .joinedload(OrderItem.product)
+            .load_only(Product.id, Product.name, Product.sku, raiseload=True),
+        )
+    )
+
+
+async def get_order_detail(
+    session: AsyncSession, *, order_id: int, customer_id: int
+) -> OrderDetailResponse:
+    stmt = _select_customer_orders(customer_id).where(Order.id == order_id)
+    order = await session.scalar(stmt)
+    if order is None:
+        raise OrderNotFoundError(order_id)
+    return OrderDetailResponse.model_validate(order)
+
+
+async def list_order_history(
+    session: AsyncSession,
+    *,
+    customer_id: int,
+    limit: int,
+    product_id: int | None = None,
+) -> list[OrderDetailResponse]:
+    stmt = _select_customer_orders(customer_id)
+    if product_id is not None:
+        stmt = stmt.where(Order.items.any(OrderItem.product_id == product_id))
+    stmt = stmt.order_by(Order.created_at.desc(), Order.id.desc()).limit(limit)
+    orders = await session.scalars(stmt)
+    return [OrderDetailResponse.model_validate(order) for order in orders]

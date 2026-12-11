@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, Field, field_validator
 
 from api_course.config import DBEntity
+from api_course.inventory.schemas import InventorySummary
 
 
 class ProductCreate(BaseModel):
@@ -13,14 +14,21 @@ class ProductCreate(BaseModel):
     price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
 
 
-class ProductResponse(DBEntity):
+class ProductSummary(DBEntity):
     id: int
     name: str
     sku: str
+
+
+class ProductResponse(ProductSummary):
     description: str | None
     price: Decimal
     is_active: bool
     created_at: datetime
+
+
+class ProductDetailResponse(ProductResponse):
+    inventory: InventorySummary | None
 
 
 class ProductUpdate(BaseModel):

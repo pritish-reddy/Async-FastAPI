@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from api_course.config import DBEntity
 from api_course.orders.models import OrderStatus
+from api_course.products.schemas import ProductSummary
 
 
 class OrderItemCreate(BaseModel):
@@ -38,7 +39,12 @@ class OrderResponse(DBEntity):
     created_at: datetime
 
 
-class OrderItemCreateResponse(DBEntity):
+class OrderItemResponse(DBEntity):
     product_id: int
     quantity: int
     unit_price: Decimal
+    product: ProductSummary
+
+
+class OrderDetailResponse(OrderResponse):
+    items: list[OrderItemResponse]

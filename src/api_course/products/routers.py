@@ -5,7 +5,12 @@ from fastapi import APIRouter, Query, status
 from api_course.db import DBSession
 from api_course.products import services
 from api_course.products.dependencies import ValidProduct
-from api_course.products.schemas import ProductCreate, ProductResponse, ProductUpdate
+from api_course.products.schemas import (
+    ProductCreate,
+    ProductDetailResponse,
+    ProductResponse,
+    ProductUpdate,
+)
 
 router = APIRouter(
     prefix="/products",
@@ -29,9 +34,9 @@ async def list_all_products(
     return [ProductResponse.model_validate(product) for product in products]
 
 
-@router.get("/{product_id}", response_model=ProductResponse)
-async def get_product(product: ValidProduct) -> ProductResponse:
-    return ProductResponse.model_validate(product)
+@router.get("/{product_id}", response_model=ProductDetailResponse)
+async def get_product(product_id: int, session: DBSession) -> ProductDetailResponse:
+    return await services.get_product_detail(session, product_id)
 
 
 @router.patch("/{product_id}", response_model=ProductResponse)

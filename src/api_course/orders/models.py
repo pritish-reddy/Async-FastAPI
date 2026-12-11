@@ -62,7 +62,9 @@ class Order(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    items: Mapped[list[OrderItem]] = relationship(back_populates="order", lazy="raise")
+    items: Mapped[list[OrderItem]] = relationship(
+        back_populates="order", order_by="OrderItem.id", lazy="raise"
+    )
 
     user: Mapped[User] = relationship(back_populates="orders", lazy="raise")
 
