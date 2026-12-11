@@ -1,9 +1,13 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, String, func, true
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api_course.db import Base
+
+if TYPE_CHECKING:
+    from api_course.orders.models import Order
 
 
 class User(Base):
@@ -18,3 +22,5 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+    orders: Mapped[list[Order]] = relationship(back_populates="user", lazy="raise")

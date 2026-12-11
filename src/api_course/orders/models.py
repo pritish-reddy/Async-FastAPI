@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     CheckConstraint,
@@ -12,9 +13,13 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from api_course.db import Base
+
+if TYPE_CHECKING:
+    from api_course.products.models import Product
+    from api_course.users.models import User
 
 MAX_ORDER_TOTAL = Decimal("9999999999.99")  # Maximum for NUMERIC(12, 2).
 
@@ -57,6 +62,10 @@ class Order(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
+    items: Mapped[list[OrderItem]] = relationship(back_populates="order", lazy="raise")
+
+    user: Mapped[User] = relationship(back_populates="orders", lazy="raise")
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -77,3 +86,7 @@ class OrderItem(Base):
     quantity: Mapped[int] = mapped_column(Integer)
 
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+
+    order: Mapped[Order] = relationship(back_populates="items", lazy="raise")
+
+    product: Mapped[Product] = relationship(back_populates="items", lazy="raise")
