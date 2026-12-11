@@ -30,7 +30,7 @@ class ProductUpdate(BaseModel):
     price: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=2)
     is_active: bool | None = None
 
-    @field_validator("name", "sku", "price")
+    @field_validator("name", "sku", "price", "is_active")
     @classmethod
     def reject_explicit_none(cls, v):
         if v is None:

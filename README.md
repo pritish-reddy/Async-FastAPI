@@ -8,8 +8,8 @@ A FastAPI and PostgreSQL backend built as part of an async backend engineering c
 
 - **Async database access** with a shared SQLAlchemy engine and connection pool, one session per request, and engine cleanup on shutdown.
 - **Product catalog** with separate Pydantic request and response schemas, partial updates, and paginated reads that show only active products.
-- **Inventory management** with zero stock for newly created products and atomic restocking with PostgreSQL upserts.
-- **Atomic checkout** with one transaction for stock deductions, the order, and its line items. PostgreSQL runs at `READ COMMITTED`. Checkout locks active product rows and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
+- **Inventory management** with a zero-stock row created in the same transaction as each new product and atomic restocking with PostgreSQL upserts.
+- **Atomic checkout** with one transaction for stock deductions, the order, and its line items. Checkout uses PostgreSQL’s default `READ COMMITTED` isolation, locks active product rows, and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
 - **Historical prices** with server-side `Decimal` calculations and PostgreSQL `NUMERIC`. Each order item stores its unit price at checkout. Database constraints enforce unique SKUs, positive product prices and order quantities, and nonnegative stock.
 - **Application error responses** with a readable `detail` and a stable `error_code`, such as `DUPLICATE_SKU` or `PRODUCT_NOT_FOUND`.
 - **Alembic revisions** for the catalog, users, inventory, orders, and order items.
@@ -61,13 +61,13 @@ To try checkout in Swagger UI, use `POST /users` to create a local buyer and cop
 | `POST` | `/products` | `201` | Create a product. Send `description` as text or `null`. |
 | `GET` | `/products` | `200` | List active products in ascending ID order. `limit` defaults to `20` and accepts `1–100`. `offset` defaults to `0`. |
 | `GET` | `/products/{product_id}` | `200` | Fetch an active product. Missing or inactive products return `404`. |
-| `PATCH` | `/products/{product_id}` | `200` | Update supplied fields. Send `description: null` to clear the description. |
+| `PATCH` | `/products/{product_id}` | `200` | Update supplied fields. Send `description: null` to clear the description. An explicit `is_active: null` returns `422`. |
 | `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive and return a confirmation message. |
 | `POST` | `/users` | `201` | Create a local buyer with an email address. |
 | `POST` | `/inventory` | `201` | Add `available_quantity` units to the given `product_id`. |
 | `GET` | `/inventory` | `200` | List inventory rows with `limit` and `offset`. |
 | `GET` | `/inventory/{product_id}` | `200` | Read stock for an active product with an inventory row. |
-| `POST` | `/orders/{user_id}` | `201` | Create a pending order and deduct inventory in the same transaction. |
+| `POST` | `/orders/{user_id}` | `201` | Create a pending order and deduct inventory in the same transaction. Each product ID may appear once. |
 
 Soft-deleted products disappear from catalog reads, and their SKUs remain reserved by the database’s unique constraint.
 
@@ -86,12 +86,12 @@ Soft-deleted products disappear from catalog reads, and their SKUs remain reserv
 
 ## Lesson 6 verification
 
-Manual PostgreSQL checks confirmed that two overlapping checkouts for the last unit create one order and leave zero stock. A later item’s stock shortage rolls back the earlier deduction and leaves no order. Checkout also rejected a product after waiting for its concurrent deactivation to commit.
+Manual checks on PostgreSQL confirmed that a new product gets a zero-stock row and that a concurrent duplicate SKU returns `409` with `DUPLICATE_SKU`. Two overlapping checkouts for the last unit created one order and left zero stock. A shortage on the second item rolled back the first deduction and left no order. An earlier run also verified that checkout rejected a product after waiting for its deactivation to commit.
 
-Full acceptance and automated regression tests are pending. Stock shortages currently return a generic `400` with `APP_ERROR`, and checkout combines repeated product IDs. Rejecting duplicate IDs and returning a stock-specific error are part of the remaining Lesson 6 work.
+Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` for an unknown buyer, and `422 ORDER_TOTAL_TOO_LARGE` for totals above `9,999,999,999.99`. Repeated product IDs return `422` during request validation. Full acceptance and automated regression tests are pending.
 
 ## Current limits
 
-- Catalog products created before the inventory revision may need an inventory row. The restock endpoint can initialize it.
+- For an existing development database, apply the inventory backfill revision with `uv run alembic upgrade head` to create zero-stock rows for products that lack one.
 - Catalog and checkout routes are for local development and currently allow unauthenticated writes.
 - Payments, reservation expiry, request idempotency, and reusable transaction retries are deferred.

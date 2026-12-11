@@ -7,6 +7,19 @@ from api_course.products.exceptions import DuplicateSKUError, ProductNotFoundErr
 from api_course.products.models import Product
 from api_course.products.schemas import ProductCreate, ProductUpdate
 
+SKU_UNIQUE_CONSTRAINT = "products_sku_key"  # Replace with your exact constraint name
+
+
+def _is_duplicate_sku_error(exc: IntegrityError) -> bool:
+    orig = getattr(exc, "orig", None)
+    sqlstate = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    if sqlstate != "23505":
+        return False
+
+    diag = getattr(orig, "diag", None)
+    constraint_name = getattr(diag, "constraint_name", None)
+    return constraint_name == SKU_UNIQUE_CONSTRAINT
+
 
 async def create_product(session: AsyncSession, data: ProductCreate) -> Product:
     stmt = select(Product.id).where(Product.sku == data.sku)
@@ -16,16 +29,17 @@ async def create_product(session: AsyncSession, data: ProductCreate) -> Product:
 
     product = Product(**data.model_dump())
     session.add(product)
-    await session.flush()
-
-    inventory = Inventory(product_id=product.id, available_quantity=0)
-    session.add(inventory)
 
     try:
+        await session.flush()
+        inventory = Inventory(product_id=product.id, available_quantity=0)
+        session.add(inventory)
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        raise DuplicateSKUError(data.sku) from exc
+        if _is_duplicate_sku_error(exc):
+            raise DuplicateSKUError(data.sku) from exc
+        raise
 
     return product
 
@@ -60,7 +74,7 @@ async def update_product(
         await session.commit()
     except IntegrityError as exc:
         await session.rollback()
-        if "sku" in changes:
+        if "sku" in changes and _is_duplicate_sku_error(exc):
             raise DuplicateSKUError(changes["sku"]) from exc
         raise
 

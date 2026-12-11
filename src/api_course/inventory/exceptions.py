@@ -1,9 +1,9 @@
-from fastapi import status
-
-from api_course.exceptions import AppError
+from api_course.exceptions import ConflictError
 
 
-class InsufficientStockError(AppError):
+class InsufficientStockError(ConflictError):
+    error_code = "INSUFFICIENT_STOCK"
+
     def __init__(
         self,
         product_id: int,

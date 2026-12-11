@@ -4,49 +4,62 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api_course.inventory import services
-from api_course.orders.models import Order, OrderItem, OrderStatus
+from api_course.orders.exceptions import BuyerNotFoundError, OrderTotalTooLargeError
+from api_course.orders.models import MAX_ORDER_TOTAL, Order, OrderItem, OrderStatus
 from api_course.orders.schemas import OrderCreate, OrderResponse
 from api_course.products.exceptions import ProductNotFoundError
 from api_course.products.models import Product
+from api_course.users.models import User
 
 
 async def create_order(
     payload: OrderCreate, user_id: int, session: AsyncSession
 ) -> OrderResponse:
-    qty_by_product: dict[int, int] = {}
-    for item in payload.items:
-        qty_by_product[item.product_id] = (
-            qty_by_product.get(item.product_id, 0) + item.quantity
-        )
-
-    sorted_ids = sorted(qty_by_product.keys())
+    items = sorted(payload.items, key=lambda item: item.product_id)
+    product_ids = [item.product_id for item in items]
 
     async with session.begin():
-        product_stmt = select(Product).where(
-            Product.id.in_(sorted_ids), Product.is_active.is_(True)
-        ).order_by(Product.id.asc()).with_for_update()
-        
+        # Keep the buyer's key present until the order's foreign key is written.
+        buyer_stmt = (
+            select(User.id)
+            .where(User.id == user_id)
+            .with_for_update(read=True, key_share=True)
+        )
+        buyer_id = await session.scalar(buyer_stmt)
+        if buyer_id is None:
+            raise BuyerNotFoundError(user_id)
+
+        product_stmt = (
+            select(Product)
+            .where(Product.id.in_(product_ids), Product.is_active.is_(True))
+            .order_by(Product.id.asc())
+            .with_for_update()
+        )
         products = {
-            p.id: p for p in (await session.execute(product_stmt)).scalars().all()
+            product.id: product
+            for product in (await session.scalars(product_stmt)).all()
         }
 
-        if len(products) != len(sorted_ids):
-            missing = sorted(set(sorted_ids) - set(products.keys()))
-            raise ProductNotFoundError(missing[0])
+        for product_id in product_ids:
+            if product_id not in products:
+                raise ProductNotFoundError(product_id)
 
-        total_amount = Decimal("0.00")
+        total_amount = sum(
+            (products[item.product_id].price * item.quantity for item in items),
+            start=Decimal("0.00"),
+        )
+        if total_amount > MAX_ORDER_TOTAL:
+            raise OrderTotalTooLargeError(MAX_ORDER_TOTAL)
 
-        for product_id in sorted_ids:
-            requested_qty = qty_by_product[product_id]
+        for item in items:
             await services.deduct_stock(
                 session=session,
-                product_id=product_id,
-                quantity=requested_qty,
+                product_id=item.product_id,
+                quantity=item.quantity,
             )
-            total_amount += products[product_id].price * requested_qty
 
         order = Order(
-            user_id=user_id,
+            user_id=buyer_id,
             status=OrderStatus.PENDING,
             total_amount=total_amount,
         )
@@ -54,13 +67,13 @@ async def create_order(
         session.add(order)
         await session.flush()
 
-        for product_id in sorted_ids:
+        for item in items:
             session.add(
                 OrderItem(
                     order_id=order.id,
-                    product_id=product_id,
-                    quantity=qty_by_product[product_id],
-                    unit_price=products[product_id].price,
+                    product_id=item.product_id,
+                    quantity=item.quantity,
+                    unit_price=products[item.product_id].price,
                 )
             )
 

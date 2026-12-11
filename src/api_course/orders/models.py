@@ -16,6 +16,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from api_course.db import Base
 
+MAX_ORDER_TOTAL = Decimal("9999999999.99")  # Maximum for NUMERIC(12, 2).
+
 
 class OrderStatus(StrEnum):
     PENDING = "pending"
