@@ -247,10 +247,10 @@ def test_customer_keyset_pages(postgres_api, monkeypatch) -> None:
     asyncio.run(run())
 
 
-def test_admin_sales_analytics(postgres_api, monkeypatch) -> None:
+def test_admin_sales_analytics(postgres_api) -> None:
     async def run() -> None:
-        from api_course.analytics.routers import require_analytics_admin
-        from api_course.main import app
+        from api_course.auth.security import create_access_token
+        from api_course.auth.settings import get_auth_settings
         from api_course.orders.models import Order, OrderItem, OrderStatus
         from api_course.products.models import Product
         from api_course.users.models import User
@@ -260,12 +260,13 @@ def test_admin_sales_analytics(postgres_api, monkeypatch) -> None:
             end = datetime(2026, 2, 1, tzinfo=UTC)
             async with sessions.begin() as session:
                 buyer = User(email="shopper@example.com")
+                admin = User(email="admin@example.com", is_admin=True)
                 lamp = Product(name="Desk Lamp", sku="LAMP", price=Decimal(20))
                 cable = Product(name="Cable", sku="CABLE", price=Decimal(10))
                 stand = Product(
                     name="Stand", sku="STAND", price=Decimal(3), is_active=False
                 )
-                session.add_all([buyer, lamp, cable, stand])
+                session.add_all([buyer, admin, lamp, cable, stand])
                 await session.flush()
 
                 async def order(status, created_at, *items):
@@ -321,12 +322,14 @@ def test_admin_sales_analytics(postgres_api, monkeypatch) -> None:
             denied = await client.get(url, params=params, headers={"X-Admin": "true"})
             assert denied.status_code == 401 and not reads
 
-            async def test_admin():
-                pass
-
-            monkeypatch.setitem(
-                app.dependency_overrides, require_analytics_admin, test_admin
-            )
+            token = create_access_token(buyer.id, get_auth_settings())
+            assert (
+                await client.get(
+                    url, params=params, headers={"Authorization": f"Bearer {token}"}
+                )
+            ).status_code == 403
+            token = create_access_token(admin.id, get_auth_settings())
+            client.headers["Authorization"] = f"Bearer {token}"
             for invalid in (
                 {"top_n": 101},
                 {"end_date": "2026-01-01"},
@@ -339,7 +342,7 @@ def test_admin_sales_analytics(postgres_api, monkeypatch) -> None:
             reads.clear()
             response = await client.get(url, params=params)
             assert response.status_code == 200, response.text
-            assert len(reads) == 1 and "dense_rank()" in reads[0].lower()
+            assert len(reads) == 2 and "dense_rank()" in reads[1].lower()
             report = response.json()
             assert report == {
                 "sales_revenue": "49.00",

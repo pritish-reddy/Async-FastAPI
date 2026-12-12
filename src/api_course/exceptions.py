@@ -3,6 +3,7 @@ class AppError(Exception):
 
     status_code: int = 400
     error_code: str = "APP_ERROR"
+    headers: dict[str, str] | None = None
 
     def __init__(self, message: str):
         self.message = message

@@ -33,7 +33,7 @@ async def create_order(
         # Keep the buyer's key present until the order's foreign key is written.
         buyer_stmt = (
             select(User.id)
-            .where(User.id == user_id)
+            .where(User.id == user_id, User.is_active.is_(True))
             .with_for_update(read=True, key_share=True)
         )
         buyer_id = await session.scalar(buyer_stmt)

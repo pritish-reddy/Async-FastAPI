@@ -1,12 +1,8 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import EmailStr, Field
 
 from api_course.config import DBEntity
-
-
-class CreateUser(BaseModel):
-    email: EmailStr = Field(examples=["shopper@example.com"])
 
 
 class UserResponse(DBEntity):

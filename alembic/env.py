@@ -6,11 +6,14 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+
+# Import each feature's models to register its tables in Base.metadata.
+from api_course.auth import models as auth_models  # noqa: F401
 from api_course.db import DATABASE, Base
-from api_course.inventory.models import Inventory
-from api_course.orders.models import Order, OrderItem
-from api_course.products.models import Product
-from api_course.users.models import User
+from api_course.inventory import models as inventory_models  # noqa: F401
+from api_course.orders import models as order_models  # noqa: F401
+from api_course.products import models as product_models  # noqa: F401
+from api_course.users import models as user_models  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

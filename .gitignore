@@ -1,12 +1,25 @@
 # Python-generated files
 __pycache__/
 *.py[oc]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
 build/
 dist/
 wheels/
 *.egg-info
 
-# Virtual environments
-.venv
+# Local environment and credentials
+.venv/
 .env
+.env.*
+!.env.example
+/.aws/
+
+# Local agent files
+/.agents/
+/.codex/
 AGENTS.md

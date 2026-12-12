@@ -12,13 +12,14 @@ A FastAPI and PostgreSQL backend built as part of an async backend engineering c
 - **Atomic checkout** with one transaction for stock deductions, the order, and its line items. Checkout uses PostgreSQL’s default `READ COMMITTED` isolation, locks active product rows, and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
 - **Historical prices** with server-side `Decimal` calculations and PostgreSQL `NUMERIC`. Each order item stores its unit price at checkout. Database constraints enforce unique SKUs, positive product prices and order quantities, and nonnegative stock.
 - **Related reads** with customer-scoped order details, cursor-paginated order history, historical line prices, and stock on product detail.
-- **Sales analytics** with gross historical merchandise totals and dense product rankings, behind an admin authorization dependency.
+- **Hybrid authentication** with short-lived Bearer JWTs, rotating PostgreSQL-backed refresh sessions, and peppered Argon2id password hashing.
+- **Sales analytics** with gross historical merchandise totals and dense product rankings for administrators.
 - **Application error responses** with a readable `detail` and a stable `error_code`, such as `DUPLICATE_SKU` or `PRODUCT_NOT_FOUND`.
-- **Alembic revisions** for the catalog, users, inventory, orders, and order items.
+- **Alembic revisions** for the catalog, users, inventory, orders, order items, and authentication.
 
 ## Run locally
 
-You’ll need `uv`, Python 3.15, and a running PostgreSQL instance with an empty development database. Use a database role that can create tables in that database.
+You’ll need `uv`, Python 3.15, and a running PostgreSQL instance. Use a development database and a role with permission to apply migrations.
 
 Install the locked dependencies from the repository root.
 
@@ -26,11 +27,14 @@ Install the locked dependencies from the repository root.
 uv sync --locked
 ```
 
-Create a `.env` file in the repository root. Replace the example credentials and database name with your local values.
+Create a `.env` file in the repository root. Replace the example database URL with your local values, and generate two independent secrets by running `openssl rand -hex 32` twice. Keep the file out of Git. Use `AUTH_COOKIE_SECURE=false` only for local HTTP testing. Cookies default to `Secure` over HTTPS.
 
 ```dotenv
 DATABASE_URL=postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_dev
 DB_SLOW_QUERY_MS=100
+AUTH_JWT_SECRET=<first-generated-secret>
+AUTH_PASSWORD_PEPPER=<second-generated-secret>
+AUTH_COOKIE_SECURE=false
 ```
 
 Run the migration before starting the development server.
@@ -40,37 +44,55 @@ uv run alembic upgrade head
 uv run uvicorn api_course.main:app --reload
 ```
 
-Use a second terminal to check database connectivity, create a product, and list the catalog. You can also explore the routes in your browser. [Swagger UI](http://127.0.0.1:8000/docs)
+Use a second terminal to check database connectivity and list the public catalog. You can also explore the routes in your browser. [Swagger UI](http://127.0.0.1:8000/docs)
 
 ```bash
 curl -fsS http://127.0.0.1:8000/health/db
 
-curl -fsS http://127.0.0.1:8000/products \
-  -H 'Content-Type: application/json' \
-  --data '{"name":"Desk Lamp","sku":"LAMP-001","description":null,"price":"29.95"}'
-
 curl -fsS 'http://127.0.0.1:8000/products?search=lamp&in_stock=false&sort=price_asc&page=1&limit=10'
 ```
 
-The health check returns `{"database":true}` when PostgreSQL responds. The first create returns `201`, and the product appears in the list. Reusing the SKU returns `409`.
+The health check returns `{"database":true}` when PostgreSQL responds.
 
-To try checkout in Swagger UI, use `POST /users` to create a local buyer and copy the returned `id`. Copy the product’s `id` from the catalog, add stock with `POST /inventory`, and submit `POST /orders/{id}` using the buyer ID and an `items` array containing that `product_id` and a positive `quantity`. A successful checkout returns `201` with the order ID, pending status, and total. `GET /products/{product_id}` shows the remaining stock in `inventory.stock`.
+### Sign in and try checkout in Apidog
+
+1. Send `POST /auth/register` with `{"email":"shopper@example.com","password":"sample-long-passphrase"}` and save the returned user ID. Registration requires a password of 15–128 characters.
+2. Send the same JSON to `POST /auth/login` with `X-CSRF-Protection: 1`. Save `access_token` from the JSON response and let Apidog retain the `refresh_session` cookie. Use the same host across requests.
+3. Set `Authorization: Bearer <access_token>` on `GET /auth/me` and order requests. With active stock in the catalog, submit `POST /orders/{id}` using your user ID and `{"items":[{"product_id":1,"quantity":1}]}`, substituting an actual product ID. `GET /orders/{id}` uses the returned order ID.
+4. To renew the access token, send `POST /auth/refresh` with `X-CSRF-Protection: 1` and the cookie. Use the new access token and the rotated cookie. Serialize refresh requests for the same session. `POST /auth/logout` takes the same header and cookie and returns `204`.
+
+The access JWT lasts 10 minutes. The refresh session lasts up to 30 days from login. Its opaque cookie is `HttpOnly`, `SameSite=Strict`, and scoped to `/auth`. PostgreSQL stores token digests and detects reuse of a rotated token. Logout and replay revoke the refresh session. Access JWTs already issued can still work until their 10-minute expiry. Protected routes check the account’s current active state, and admin routes also check the current role.
+
+To try admin routes locally, register a separate account and have the database operator grant it the role. For example, after signing up `admin@example.com`, run the following in your development database. Then sign in as that user and use its Bearer token to create products, add stock, and call sales analytics.
+
+```sql
+UPDATE users
+SET is_admin = true
+WHERE email = 'admin@example.com'
+  AND EXISTS (SELECT 1 FROM user_credentials WHERE user_id = users.id);
+```
+
+Upgrading preserves existing email-only accounts and their orders. Those accounts need a trusted password-enrollment flow before they can sign in. Use a newly registered account to try authentication locally.
 
 ## API endpoints
 
 | Method | Path | Success | Behavior |
 | --- | --- | --- | --- |
 | `GET` | `/health/db` | `200` | Check PostgreSQL connectivity. |
-| `POST` | `/products` | `201` | Create a product. Send `description` as text or `null`. |
+| `POST` | `/auth/register`, `/users` | `201` | Create an account with an email and password. |
+| `POST` | `/auth/login` | `200` | Sign in, return a Bearer JWT, and set the refresh cookie. |
+| `POST` | `/auth/refresh` | `200` | Rotate the refresh cookie and return a new access JWT. |
+| `POST` | `/auth/logout` | `204` | Revoke the refresh session and clear its cookie. |
+| `GET` | `/auth/me` | `200` | Return the authenticated user’s profile. |
+| `POST` | `/products` | `201` | Create a product as an administrator. Send `description` as text or `null`. |
 | `GET` | `/products` | `200` | Filter and sort active products. Returns `items`, `total`, `page`, `limit`, and `total_pages`. |
 | `GET` | `/products/{product_id}` | `200` | Fetch an active product and its inventory. A missing stock row appears as `inventory: null`. Missing or inactive products return `404`. |
-| `PATCH` | `/products/{product_id}` | `200` | Update supplied fields. Send `description: null` to clear the description. An explicit `is_active: null` returns `422`. |
-| `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive and return a confirmation message. |
-| `POST` | `/users` | `201` | Create a local buyer with an email address. |
-| `POST` | `/inventory` | `201` | Add `available_quantity` units to the given `product_id`. |
+| `PATCH` | `/products/{product_id}` | `200` | Update supplied fields as an administrator. Send `description: null` to clear the description. An explicit `is_active: null` returns `422`. |
+| `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive as an administrator. |
+| `POST` | `/inventory` | `201` | Add `available_quantity` units to the given `product_id` as an administrator. |
 | `GET` | `/inventory` | `200` | List inventory rows with `limit` and `offset`. |
 | `GET` | `/inventory/{product_id}` | `200` | Read stock for an active product. A missing stock row returns `404 INVENTORY_NOT_FOUND`. |
-| `POST` | `/orders/{id}` | `201` | Use a buyer ID to create a pending order and deduct stock atomically. Each product ID may appear once. |
+| `POST` | `/orders/{id}` | `201` | Create a pending order and deduct stock atomically. The buyer ID must match the Bearer token. Each product ID may appear once. |
 | `GET` | `/orders/{id}` | `200` | Use an order ID to fetch the customer’s order with all items and their product summaries. Missing or out-of-scope orders return `404`. |
 | `GET` | `/orders` | `200` | List the customer’s orders newest first. Returns `items`, `has_more`, and `next_cursor`. Supports the `product_id` filter. |
 | `GET` | `/admin/analytics/sales` | `200` | Get gross historical sales metrics for a UTC date range. Requests require verified admin authorization. |
@@ -88,7 +110,7 @@ Use inclusive `start_date` and exclusive `end_date` in `YYYY-MM-DD` format. Repo
 
 Revenue sums each qualifying line’s stored `unit_price × quantity` before any adjustments for taxes, discounts, refunds, or fees. Each qualifying order counts once, and average order value rounds to two decimal places. Empty reports return zero totals and an empty ranking. `top_n` defaults to `5` and accepts 1–100. The report returns up to that many products, with dense ranks by units sold and ascending product ID deciding which products fit at a tie cutoff.
 
-The admin route returns `401` until authentication and admin authorization are wired in. Tests use a FastAPI dependency override to exercise the authorized path.
+The admin route returns `401` for missing or invalid authentication and `403` for a signed-in customer without the administrator role.
 
 ## Project structure
 
@@ -96,12 +118,13 @@ The admin route returns `401` until authentication and admin authorization are w
 | --- | --- |
 | [`src/api_course/main.py`](src/api_course/main.py) | FastAPI app, lifespan, and database health endpoint |
 | [`src/api_course/db.py`](src/api_course/db.py) | Async engine, session factory, and shared ORM base |
+| [`src/api_course/auth/`](src/api_course/auth/) | Password credentials, Bearer tokens, refresh sessions, and authorization dependencies |
 | [`src/api_course/products/`](src/api_course/products/) | Product routes, schemas, model, and database operations |
 | [`src/api_course/inventory/`](src/api_course/inventory/) | Inventory model, stock adjustments, and atomic deductions |
 | [`src/api_course/orders/`](src/api_course/orders/) | Order and line-item models, checkout transaction, and API schemas |
 | [`src/api_course/analytics/`](src/api_course/analytics/) | Admin sales reporting and response schemas |
 | [`src/api_course/exception_handlers.py`](src/api_course/exception_handlers.py) | JSON responses for application errors |
-| [`src/api_course/users/`](src/api_course/users/) | Local buyer creation and user ORM model |
+| [`src/api_course/users/`](src/api_course/users/) | User ORM model, public user schema, and registration alias |
 | [`alembic/versions/`](alembic/versions/) | Database migration revisions |
 
 ## Lesson 6 verification
@@ -112,9 +135,7 @@ Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` 
 
 ## PostgreSQL verification
 
-Order reads return `401` in the running app until authentication supplies a verified customer identity. The integration test supplies identity through FastAPI’s dependency override, which is available only to the test harness. Customer IDs in request headers or query strings do not grant access.
-
-Five integration tests passed on PostgreSQL 18.7. They cover catalog filters and literal wildcard matching, cursor pagination and customer isolation, historical sales and admin access, relationship loading, and query timing without SQL or parameter logging. The index migrations passed upgrade, downgrade and re-upgrade on a disposable database. The measured reads include response serialization. [Performance measurements and migration evidence](docs/performance/lesson-09.md)
+Seven tests passed with a disposable PostgreSQL database. Coverage includes catalog filtering, cursor pagination, historical sales, relationship loading, query timing, password hashing, refresh rotation and replay, admin permissions, and customer isolation. The authentication migration preserved a pre-existing email-only user, and `alembic check` found no schema drift. The measured read budgets include serialization and exclude the current-user lookup. [Performance measurements and index migration evidence](docs/performance/lesson-09.md)
 
 | Read | SELECTs |
 | --- | ---: |
@@ -125,7 +146,7 @@ Five integration tests passed on PostgreSQL 18.7. They cover catalog filters and
 | Nonempty catalog page | 2 |
 | Sales analytics | 1 statement |
 
-Run the test against a disposable local PostgreSQL database with a role that can create schemas. The test creates an isolated schema inside a transaction and rolls it back when it finishes.
+Run the suite against a disposable local PostgreSQL database with a role that can create schemas. The integration fixture creates an isolated schema inside a transaction and rolls it back when it finishes.
 
 ```bash
 API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_test' \
@@ -135,5 +156,5 @@ API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://catalog_user:local_password@1
 ## Current limits
 
 - For an existing development database, apply the inventory backfill revision with `uv run alembic upgrade head` to create zero-stock rows for products that lack one.
-- Catalog and checkout routes are for local development and currently allow unauthenticated writes.
+- Password reset, email verification, and login rate limiting are pending.
 - Payments, reservation expiry, request idempotency, and reusable transaction retries are deferred.

@@ -20,15 +20,24 @@ def postgres_api(monkeypatch: pytest.MonkeyPatch):
         )
     assert make_url(url).drivername == "postgresql+psycopg"
     monkeypatch.setenv("DATABASE_URL", url)
+    monkeypatch.setenv(
+        "AUTH_JWT_SECRET", "test-only-jwt-signing-key-for-postgres-fixtures"
+    )
+    monkeypatch.setenv(
+        "AUTH_PASSWORD_PEPPER", "test-only-password-pepper-for-postgres-fixtures"
+    )
+    monkeypatch.setenv("AUTH_COOKIE_SECURE", "true")
 
     @asynccontextmanager
     async def connect() -> AsyncIterator[
         tuple[httpx.AsyncClient, async_sessionmaker[AsyncSession], list[str]]
     ]:
+        from api_course.auth.settings import get_auth_settings
         from api_course.db import Base, get_session
         from api_course.main import app
 
-        engine = create_async_engine(url)
+        get_auth_settings.cache_clear()
+        engine = create_async_engine(url, hide_parameters=True)
         reads: list[str] = []
 
         @event.listens_for(engine.sync_engine, "before_cursor_execute")
@@ -68,12 +77,13 @@ def postgres_api(monkeypatch: pytest.MonkeyPatch):
                     )
                     transport = httpx.ASGITransport(app=app)
                     async with httpx.AsyncClient(
-                        transport=transport, base_url="http://testserver"
+                        transport=transport, base_url="https://testserver"
                     ) as client:
                         yield client, sessions, reads
                 finally:
                     await transaction.rollback()
         finally:
+            get_auth_settings.cache_clear()
             await engine.dispose()
 
     return connect

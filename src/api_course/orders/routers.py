@@ -2,7 +2,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, status
 
+from api_course.auth.dependencies import AccessUserID
 from api_course.db import DBSession
+from api_course.exceptions import PermissionDeniedError
 from api_course.orders import services
 from api_course.orders.dependencies import OrderCustomerID
 from api_course.orders.schemas import (
@@ -24,7 +26,10 @@ async def create_order(
     user_id: Annotated[int, Path(alias="id", description="Buyer ID")],
     payload: OrderCreate,
     session: DBSession,
+    authenticated_user_id: AccessUserID,
 ) -> OrderResponse:
+    if user_id != authenticated_user_id:
+        raise PermissionDeniedError("You can only create orders for your own account.")
     return await services.create_order(payload, user_id, session)
 
 

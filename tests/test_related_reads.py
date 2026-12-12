@@ -23,13 +23,21 @@ async def _check_related_reads(
     selects: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from api_course.auth.security import create_access_token
+    from api_course.auth.settings import get_auth_settings
     from api_course.main import app
     from api_course.orders.dependencies import get_order_customer_id
     from api_course.orders.models import Order
     from api_course.products.models import Product
+    from api_course.users.models import User
 
-    async def create(path, payload):
-        response = await client.post(path, json=payload)
+    def authorization(user_id):
+        return {
+            "Authorization": f"Bearer {create_access_token(user_id, get_auth_settings())}"
+        }
+
+    async def create(path, payload, **kwargs):
+        response = await client.post(path, json=payload, **kwargs)
         assert response.status_code == 201, response.text
         return response.json()
 
@@ -42,18 +50,33 @@ async def _check_related_reads(
         return response.json()
 
     alice, bob, carol = [
-        (await create("/users", {"email": f"{name}@example.com"}))["id"]
+        (
+            await create(
+                "/users",
+                {"email": f"{name}@example.com", "password": "fixture-long-passphrase"},
+            )
+        )["id"]
         for name in ("alice", "bob", "carol")
     ]
+    async with sessions.begin() as session:
+        admin = User(email="admin@example.com", is_admin=True)
+        session.add(admin)
+        await session.flush()
+        admin_headers = authorization(admin.id)
 
     async def make_product(name, sku, price):
         product_id = (
             await create(
                 "/products",
                 {"name": name, "sku": sku, "price": price, "description": None},
+                headers=admin_headers,
             )
         )["id"]
-        await create("/inventory", {"product_id": product_id, "available_quantity": 20})
+        await create(
+            "/inventory",
+            {"product_id": product_id, "available_quantity": 20},
+            headers=admin_headers,
+        )
         return product_id
 
     lamp = await make_product("Desk Lamp", "LAMP-01", "75.00")
@@ -69,6 +92,7 @@ async def _check_related_reads(
                     for product_id in product_ids
                 ]
             },
+            headers=authorization(customer_id),
         )
         return order["id"]
 
@@ -92,9 +116,13 @@ async def _check_related_reads(
         unstocked_id = unstocked.id
 
     assert (
-        await client.patch(f"/products/{lamp}", json={"price": "90.00"})
+        await client.patch(
+            f"/products/{lamp}", json={"price": "90.00"}, headers=admin_headers
+        )
     ).status_code == 200
-    assert (await client.delete(f"/products/{stand}")).status_code == 200
+    assert (
+        await client.delete(f"/products/{stand}", headers=admin_headers)
+    ).status_code == 200
     await get(f"/orders/{first}", 401, 0, headers={"X-Customer-ID": str(alice)})
     await get(f"/orders?customer_id={alice}", 401, 0)
 

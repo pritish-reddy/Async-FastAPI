@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
+from api_course.auth.dependencies import require_admin
 from api_course.db import DBSession
 from api_course.inventory import services
 from api_course.inventory.schemas import IncreaseStockCreate, InventoryResponse
@@ -10,7 +11,12 @@ from api_course.products.dependencies import ValidProduct
 router = APIRouter(prefix="/inventory", tags=["Inventory"])
 
 
-@router.post("", response_model=InventoryResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=InventoryResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_admin)],
+)
 async def increase_stock(
     session: DBSession, payload: IncreaseStockCreate
 ) -> InventoryResponse:
