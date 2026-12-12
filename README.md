@@ -131,11 +131,18 @@ The admin route returns `401` for missing or invalid authentication and `403` fo
 
 Manual checks on PostgreSQL confirmed that a new product gets a zero-stock row and that a concurrent duplicate SKU returns `409` with `DUPLICATE_SKU`. Two overlapping checkouts for the last unit created one order and left zero stock. A shortage on the second item rolled back the first deduction and left no order. An earlier run also verified that checkout rejected a product after waiting for its deactivation to commit.
 
-Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` for an unknown buyer, and `422 ORDER_TOTAL_TOO_LARGE` for totals above `9,999,999,999.99`. Repeated product IDs return `422` during request validation. Full acceptance and automated regression tests are pending.
+Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` for an unknown buyer, and `422 ORDER_TOTAL_TOO_LARGE` for totals above `9,999,999,999.99`. Repeated product IDs return `422` during request validation. The pytest suite exercises these guarantees alongside real PostgreSQL lock contention and rollback.
 
-## PostgreSQL verification
+## Test suite
 
-Seven tests passed with a disposable PostgreSQL database. Coverage includes catalog filtering, cursor pagination, historical sales, relationship loading, query timing, password hashing, refresh rotation and replay, admin permissions, and customer isolation. The authentication migration preserved a pre-existing email-only user, and `alembic check` found no schema drift. The measured read budgets include serialization and exclude the current-user lookup. [Performance measurements and index migration evidence](docs/performance/lesson-09.md)
+The pytest suite covers auth and permissions, catalog and inventory CRUD, customer-scoped order reads, historical pricing, analytics, database constraints, and query budgets. Concurrent requests are checked against actual PostgreSQL lock waits. The migration tests cover a fresh upgrade, legacy data preservation, an auth downgrade and re-upgrade, and schema drift. The measured read budgets include serialization and exclude the current-user lookup. [Performance measurements and index migration evidence](docs/performance/lesson-09.md)
+
+| Directory | What runs there |
+| --- | --- |
+| `tests/unit/` | Request models, password hashing, JWTs, settings, cursor rules, and other Python behavior without a database or network. |
+| `tests/integration/` | Feature-specific API, service, and PostgreSQL tests, including rollback, locking, permissions, query counts, and migrations. |
+| `tests/e2e/` | Complete user journeys through the ASGI app with independent cookie jars and real PostgreSQL. Deployment-level TLS and reverse-proxy checks belong in the hosted smoke tests. |
+| `tests/factories/` and `tests/fixtures/` | Shared test data builders and disposable database setup. |
 
 | Read | SELECTs |
 | --- | ---: |
@@ -146,12 +153,22 @@ Seven tests passed with a disposable PostgreSQL database. Coverage includes cata
 | Nonempty catalog page | 2 |
 | Sales analytics | 1 statement |
 
-Run the suite against a disposable local PostgreSQL database with a role that can create schemas. The integration fixture creates an isolated schema inside a transaction and rolls it back when it finishes.
+Run the fast checks without a database.
 
 ```bash
-API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_test' \
-  uv run pytest -q
+uv run --locked pytest -m unit
 ```
+
+Run the full suite against a **disposable PostgreSQL instance**. Use a role with `CREATEDB` and access to the `pg_trgm` extension. The database in the URL is used to connect to the instance. The fixture creates its own temporary databases, migrates an empty template with Alembic, and gives each integration test a fresh clone. It drops those generated databases at teardown. Each API request uses an independent session. Use `--require-postgres` in CI so a missing test URL fails the run.
+
+```bash
+API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://test_user:test_password@127.0.0.1:5432/postgres' \
+  uv run --locked pytest --require-postgres -q
+```
+
+With the test URL exported, run a layer with `uv run --locked pytest -m integration --require-postgres` or `uv run --locked pytest -m e2e --require-postgres`.
+
+Two strict expected failures track PostgreSQL integer overflow during restocking. One covers a submitted quantity above the column limit, and the other covers an otherwise valid increase that would push stored stock over the limit. Use `pytest --runxfail tests/integration/inventory/test_stock_limits.py` with the disposable database to verify a fix.
 
 ## Current limits
 

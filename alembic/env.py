@@ -35,7 +35,8 @@ target_metadata = Base.metadata
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
 
-config.set_main_option("sqlalchemy.url", str(DATABASE))
+# ConfigParser requires literal percent signs in URL-encoded values to be doubled.
+config.set_main_option("sqlalchemy.url", DATABASE.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

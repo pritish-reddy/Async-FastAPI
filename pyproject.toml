@@ -34,3 +34,14 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "--strict-markers --import-mode=importlib -ra"
+markers = [
+    "unit: pure Python tests without an external service",
+    "integration: API, service, and database contract tests",
+    "e2e: multi-feature user journeys through the ASGI application",
+    "postgres: requires an isolated PostgreSQL test instance",
+]

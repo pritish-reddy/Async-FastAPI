@@ -1,4 +1,3 @@
-import asyncio
 import re
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -8,13 +7,12 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+pytestmark = pytest.mark.anyio
 
-def test_related_reads(postgres_api, monkeypatch: pytest.MonkeyPatch) -> None:
-    async def run() -> None:
-        async with postgres_api() as (client, sessions, selects):
-            await _check_related_reads(client, sessions, selects, monkeypatch)
 
-    asyncio.run(run())
+async def test_related_reads(api, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, sessions, selects = api
+    await _check_related_reads(client, sessions, selects, monkeypatch)
 
 
 async def _check_related_reads(
@@ -103,6 +101,11 @@ async def _check_related_reads(
     other_newest = await make_order(bob, cable, stand)
 
     async with sessions.begin() as session:
+        await session.execute(
+            update(Order)
+            .where(Order.id.in_([first, newest]))
+            .values(created_at=datetime(2026, 1, 1, tzinfo=UTC))
+        )
         await session.execute(
             update(Order)
             .where(Order.id == older)

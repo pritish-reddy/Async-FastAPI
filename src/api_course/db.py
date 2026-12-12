@@ -17,7 +17,6 @@ load_dotenv()
 
 DATABASE = os.environ["DATABASE_URL"]
 
-
 engine = create_async_engine(
     DATABASE,
     pool_size=5,
@@ -26,6 +25,7 @@ engine = create_async_engine(
     pool_timeout=30,
     hide_parameters=True,
 )
+
 register_query_timing(
     engine.sync_engine, slow_query_ms=float(os.getenv("DB_SLOW_QUERY_MS", "100"))
 )
