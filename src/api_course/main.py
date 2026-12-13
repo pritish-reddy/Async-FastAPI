@@ -2,11 +2,13 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from api_course.analytics.routers import router as analytics_router
 from api_course.auth.router import router as auth_router
 from api_course.auth.settings import get_auth_settings
+from api_course.config import settings
 from api_course.db import DBSession, engine
 from api_course.exception_handlers import register_exception_handler
 from api_course.inventory.routers import router as inventory_router
@@ -25,6 +27,16 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="E-commerce API", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 register_exception_handler(app)
 
 app.include_router(product_router)
