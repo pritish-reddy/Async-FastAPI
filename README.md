@@ -37,6 +37,10 @@ AUTH_PASSWORD_PEPPER=<second-generated-secret>
 AUTH_COOKIE_SECURE=false
 ```
 
+Application settings are loaded by Pydantic from `.env` in the working directory. Process environment variables take precedence, including those supplied by Docker. `BACKEND_CORS_ORIGINS` accepts a JSON array of origins and defaults to an empty list.
+
+Alembic can run with `DATABASE_URL` alone. The API requires both auth secrets at startup.
+
 Run the migration before starting the development server.
 
 ```bash
@@ -53,6 +57,29 @@ curl -fsS 'http://127.0.0.1:8000/products?search=lamp&in_stock=false&sort=price_
 ```
 
 The health check returns `{"database":true}` when PostgreSQL responds.
+
+### Run locally with Docker Compose
+
+`compose.yaml` starts PostgreSQL on this machine, runs Alembic against it, and then starts the API. The `pgdata` volume holds the local data. On the first run, create separate credentials for this stack from the repository root.
+
+```bash
+(
+  set -eu
+  umask 077
+  mkdir .env.compose-secrets
+  for secret in postgres_admin_password migration_db_password api_db_password auth_jwt_secret auth_password_pepper; do
+    openssl rand -hex 32 > ".env.compose-secrets/$secret"
+    chmod 0444 ".env.compose-secrets/$secret"
+  done
+)
+```
+
+Keep the secret files with the volume. Start the stack and check its database connection.
+
+```bash
+docker compose up -d --wait
+curl -fsS http://127.0.0.1:8000/health/db
+```
 
 ### Sign in and try checkout in Apidog
 
@@ -73,6 +100,22 @@ WHERE email = 'admin@example.com'
 ```
 
 Upgrading preserves existing email-only accounts and their orders. Those accounts need a trusted password-enrollment flow before they can sign in. Use a newly registered account to try authentication locally.
+
+## Deploy with Azure Container Apps and Supabase
+
+Deploy the published API image to Azure Container Apps. Configure ingress for HTTPS on container port `8000`. Azure resolves Key Vault references with a managed identity and injects the values as environment variables for Pydantic Settings. Keep `AUTH_COOKIE_SECURE=true` in Azure. [Configure Azure ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to) · [Key Vault references](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets?tabs=azure-portal)
+
+| Key Vault secret | Environment variable | Consumer |
+| --- | --- | --- |
+| `database-url` | `DATABASE_URL` | API. Use a Supabase PostgreSQL login scoped to the application's tables and sequences. |
+| `auth-jwt-secret` | `AUTH_JWT_SECRET` | API. Generate a separate signing secret for this deployment. |
+| `auth-password-pepper` | `AUTH_PASSWORD_PEPPER` | API. Generate a separate pepper and retain it for existing password hashes. |
+| `migration-database-url` | `DATABASE_URL` | Migration job. Use a login with schema and extension permissions. |
+
+1. In the Supabase project's **Connect** panel, copy the PostgreSQL URL. Use **Direct** where the deployment can reach it and **Session pooler** for an IPv4-only backend. Change the scheme to `postgresql+psycopg://` and URL-encode special characters in the password. Use `sslmode=verify-full` and set `sslrootcert` to the downloaded Supabase CA certificate's path inside the container. The API connects over PostgreSQL, so you can disable the Supabase Data API when the project has no other consumers of it. [PostgreSQL connection options](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Disable the Data API](https://supabase.com/docs/guides/api/securing-your-api#disable-the-data-api)
+2. In Key Vault, add the secret values. For an RBAC-enabled vault, grant the API's managed identity **Key Vault Secrets User** access to the three API secrets. Add Key Vault references in the Container App and bind them to the variables in the table. Give the migration job its own identity and access to the migration URL. [Azure secret configuration](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets?tabs=azure-portal)
+3. Run a manual Container Apps Job from the same image with the command `alembic upgrade head`. The migration creates `pg_trgm` for catalog search. Confirm the job succeeds before sending traffic to the new API. [Azure jobs](https://learn.microsoft.com/en-us/azure/container-apps/jobs) · [Catalog index migration](alembic/versions/b962ed0f4a31_index_active_product_catalog.py)
+4. Over the Azure HTTPS hostname, check `/health/db`, then test signup, login, `/auth/me`, refresh, and logout. The browser auth routes compare the request origin to the API URL, so verify that the app sees the public HTTPS scheme through ingress.
 
 ## API endpoints
 

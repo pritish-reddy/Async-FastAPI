@@ -11,7 +11,7 @@ from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 
 from api_course.auth.exceptions import InvalidAccessTokenError
-from api_course.auth.settings import AuthSettings
+from api_course.config import Settings
 
 ACCESS_TOKEN_SECONDS = 600
 REFRESH_SESSION_LIFETIME = timedelta(days=30)
@@ -23,22 +23,23 @@ _HASH_LIMITER = CapacityLimiter(4)
 _DUMMY_HASH = _PASSWORD_HASH.hash(token_urlsafe(32))
 
 
-def _password_digest(password: str, settings: AuthSettings) -> bytes:
+def _password_digest(password: str, settings: Settings) -> bytes:
+    _, pepper = settings.auth_secrets()
     return hmac.digest(
-        settings.password_pepper.get_secret_value().encode(),
+        pepper.get_secret_value().encode(),
         password.encode(),
         "sha256",
     )
 
 
-async def hash_password(password: str, settings: AuthSettings) -> str:
+async def hash_password(password: str, settings: Settings) -> str:
     return await to_thread.run_sync(
         _PASSWORD_HASH.hash, _password_digest(password, settings), limiter=_HASH_LIMITER
     )
 
 
 async def verify_password(
-    password: str, stored_hash: str | None, settings: AuthSettings
+    password: str, stored_hash: str | None, settings: Settings
 ) -> bool:
     matches = await to_thread.run_sync(
         _PASSWORD_HASH.verify,
@@ -49,7 +50,8 @@ async def verify_password(
     return stored_hash is not None and matches
 
 
-def create_access_token(user_id: int, settings: AuthSettings) -> str:
+def create_access_token(user_id: int, settings: Settings) -> str:
+    signing_key, _ = settings.auth_secrets()
     now = datetime.now(UTC)
     return jwt.encode(
         {
@@ -61,18 +63,19 @@ def create_access_token(user_id: int, settings: AuthSettings) -> str:
             "jti": uuid4().hex,
             "token_use": "access",
         },
-        settings.jwt_secret.get_secret_value(),
+        signing_key.get_secret_value(),
         algorithm=JWT_ALGORITHM,
     )
 
 
-def decode_access_token(token: str, settings: AuthSettings) -> int:
+def decode_access_token(token: str, settings: Settings) -> int:
     if len(token) > 2048:
         raise InvalidAccessTokenError()
+    signing_key, _ = settings.auth_secrets()
     try:
         claims = jwt.decode(
             token,
-            settings.jwt_secret.get_secret_value(),
+            signing_key.get_secret_value(),
             algorithms=[JWT_ALGORITHM],
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,

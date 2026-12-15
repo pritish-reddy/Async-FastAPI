@@ -9,7 +9,8 @@ from alembic import context
 
 # Import each feature's models to register its tables in Base.metadata.
 from api_course.auth import models as auth_models  # noqa: F401
-from api_course.db import DATABASE, Base
+from api_course.config import get_settings
+from api_course.db import Base
 from api_course.inventory import models as inventory_models  # noqa: F401
 from api_course.orders import models as order_models  # noqa: F401
 from api_course.products import models as product_models  # noqa: F401
@@ -36,7 +37,8 @@ target_metadata = Base.metadata
 # ... etc.
 
 # ConfigParser requires literal percent signs in URL-encoded values to be doubled.
-config.set_main_option("sqlalchemy.url", DATABASE.replace("%", "%%"))
+database_url = get_settings().database_url.get_secret_value()
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

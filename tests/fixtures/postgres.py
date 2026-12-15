@@ -110,10 +110,11 @@ def postgres_api(
             patch.setenv("AUTH_COOKIE_SECURE", "true")
 
             from api_course import db
-            from api_course.auth.settings import get_auth_settings
+            from api_course.config import get_settings
+
+            get_settings.cache_clear()
             from api_course.main import app
 
-            get_auth_settings.cache_clear()
             engine = create_async_engine(
                 url,
                 hide_parameters=True,
@@ -123,8 +124,8 @@ def postgres_api(
                 },
             )
             sessions = async_sessionmaker(engine, expire_on_commit=False)
-            patch.setattr(db, "AsyncSessionLocal", sessions)
-            patch.setattr("api_course.main.engine", engine)
+            patch.setattr(db, "get_session_factory", lambda: sessions)
+            patch.setattr("api_course.main.get_engine", lambda: engine)
             reads: list[str] = []
 
             @event.listens_for(engine.sync_engine, "before_cursor_execute")
@@ -143,7 +144,7 @@ def postgres_api(
                         yield client, sessions, reads
             finally:
                 await engine.dispose()
-                get_auth_settings.cache_clear()
+                get_settings.cache_clear()
 
     return connect
 

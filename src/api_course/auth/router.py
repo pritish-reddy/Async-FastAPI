@@ -5,13 +5,12 @@ from fastapi import APIRouter, Cookie, Depends, Response, status
 
 from api_course.auth import services
 from api_course.auth.dependencies import (
-    AuthConfig,
     CurrentUser,
     require_session_request,
 )
 from api_course.auth.schemas import AccessTokenResponse, LoginRequest, RegisterRequest
 from api_course.auth.security import create_access_token
-from api_course.auth.settings import AuthSettings
+from api_course.config import Settings, SettingsDep
 from api_course.db import DBSession
 from api_course.users.schemas import UserResponse
 
@@ -22,7 +21,7 @@ RefreshCookie = Annotated[str | None, Cookie(alias=REFRESH_COOKIE)]
 
 
 def _token_response(
-    response: Response, grant: services.SessionGrant, settings: AuthSettings
+    response: Response, grant: services.SessionGrant, settings: Settings
 ) -> AccessTokenResponse:
     response.set_cookie(
         REFRESH_COOKIE,
@@ -30,7 +29,7 @@ def _token_response(
         expires=grant.expires_at.astimezone(UTC),
         path=COOKIE_PATH,
         httponly=True,
-        secure=settings.cookie_secure,
+        secure=settings.auth_cookie_secure,
         samesite="strict",
     )
     response.headers["Cache-Control"] = "no-store"
@@ -41,14 +40,14 @@ def _token_response(
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 async def register(
-    payload: RegisterRequest, session: DBSession, settings: AuthConfig
+    payload: RegisterRequest, session: DBSession, settings: SettingsDep
 ) -> UserResponse:
     return await services.register(session, payload, settings)
 
 
 @router.post("/login", dependencies=[Depends(require_session_request)])
 async def login(
-    payload: LoginRequest, response: Response, session: DBSession, settings: AuthConfig
+    payload: LoginRequest, response: Response, session: DBSession, settings: SettingsDep
 ) -> AccessTokenResponse:
     return _token_response(
         response, await services.login(session, payload, settings), settings
@@ -59,7 +58,7 @@ async def login(
 async def refresh(
     response: Response,
     session: DBSession,
-    settings: AuthConfig,
+    settings: SettingsDep,
     cookie: RefreshCookie = None,
 ) -> AccessTokenResponse:
     return _token_response(response, await services.refresh(session, cookie), settings)
@@ -73,7 +72,7 @@ async def refresh(
 async def logout(
     response: Response,
     session: DBSession,
-    settings: AuthConfig,
+    settings: SettingsDep,
     cookie: RefreshCookie = None,
 ) -> None:
     await services.logout(session, cookie)
@@ -81,7 +80,7 @@ async def logout(
         REFRESH_COOKIE,
         path=COOKIE_PATH,
         httponly=True,
-        secure=settings.cookie_secure,
+        secure=settings.auth_cookie_secure,
         samesite="strict",
     )
     response.headers["Cache-Control"] = "no-store"

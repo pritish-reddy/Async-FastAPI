@@ -9,7 +9,7 @@ pytestmark = pytest.mark.anyio
 
 async def test_admin_sales_analytics(api) -> None:
     from api_course.auth.security import create_access_token
-    from api_course.auth.settings import get_auth_settings
+    from api_course.config import get_settings
     from api_course.orders.models import Order, OrderItem, OrderStatus
     from api_course.products.models import Product
     from api_course.users.models import User
@@ -75,13 +75,13 @@ async def test_admin_sales_analytics(api) -> None:
     denied = await client.get(url, params=params, headers={"X-Admin": "true"})
     assert denied.status_code == 401 and not reads
 
-    token = create_access_token(buyer.id, get_auth_settings())
+    token = create_access_token(buyer.id, get_settings())
     assert (
         await client.get(
             url, params=params, headers={"Authorization": f"Bearer {token}"}
         )
     ).status_code == 403
-    token = create_access_token(admin.id, get_auth_settings())
+    token = create_access_token(admin.id, get_settings())
     client.headers["Authorization"] = f"Bearer {token}"
     for invalid in (
         {"top_n": 101},

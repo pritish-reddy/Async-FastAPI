@@ -2,7 +2,7 @@ import pytest
 from pydantic import SecretStr
 
 from api_course.auth.security import hash_password, verify_password
-from api_course.auth.settings import AuthSettings
+from api_course.config import Settings
 
 pytestmark = pytest.mark.anyio
 PASSWORD = "náïve long passphrase 🔒"
@@ -17,16 +17,17 @@ def run_hashing_inline(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def settings() -> AuthSettings:
-    return AuthSettings(
-        jwt_secret=SecretStr("test-only-separate-signing-secret-long"),
-        password_pepper=SecretStr("test-only-application-password-pepper"),
-        cookie_secure=True,
+def settings() -> Settings:
+    return Settings(
+        database_url=SecretStr("postgresql+psycopg:///unit_tests"),
+        auth_jwt_secret=SecretStr("test-only-separate-signing-secret-long"),
+        auth_password_pepper=SecretStr("test-only-application-password-pepper"),
+        auth_cookie_secure=True,
     )
 
 
 async def test_equal_passwords_are_salted_and_both_hashes_verify(
-    settings: AuthSettings,
+    settings: Settings,
 ) -> None:
     first = await hash_password(PASSWORD, settings)
     second = await hash_password(PASSWORD, settings)
@@ -39,11 +40,13 @@ async def test_equal_passwords_are_salted_and_both_hashes_verify(
 
 
 async def test_verification_requires_the_same_pepper_and_password(
-    settings: AuthSettings,
+    settings: Settings,
 ) -> None:
     digest = await hash_password(PASSWORD, settings)
     other_pepper = settings.model_copy(
-        update={"password_pepper": SecretStr("test-only-different-password-pepper")}
+        update={
+            "auth_password_pepper": SecretStr("test-only-different-password-pepper")
+        }
     )
     assert not await verify_password(PASSWORD, digest, other_pepper)
     assert not await verify_password(PASSWORD + "!", digest, settings)

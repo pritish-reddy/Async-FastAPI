@@ -22,7 +22,7 @@ async def _check_related_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from api_course.auth.security import create_access_token
-    from api_course.auth.settings import get_auth_settings
+    from api_course.config import get_settings
     from api_course.main import app
     from api_course.orders.dependencies import get_order_customer_id
     from api_course.orders.models import Order
@@ -31,7 +31,7 @@ async def _check_related_reads(
 
     def authorization(user_id):
         return {
-            "Authorization": f"Bearer {create_access_token(user_id, get_auth_settings())}"
+            "Authorization": f"Bearer {create_access_token(user_id, get_settings())}"
         }
 
     async def create(path, payload, **kwargs):

@@ -17,7 +17,7 @@ def bearer(token: str) -> dict[str, str]:
 
 async def test_passwords_and_refresh_session_lifecycle(api) -> None:
     from api_course.auth.models import AuthSession, RefreshToken, UserCredential
-    from api_course.auth.settings import get_auth_settings
+    from api_course.config import get_settings
 
     client, sessions, _reads = api
     payload = {"email": "Shopper@example.com", "password": PASSWORD}
@@ -101,7 +101,7 @@ async def test_passwords_and_refresh_session_lifecycle(api) -> None:
     claims["exp"] = datetime.now(UTC) - timedelta(minutes=1)
     expired = jwt.encode(
         claims,
-        get_auth_settings().jwt_secret.get_secret_value(),
+        get_settings().auth_secrets()[0].get_secret_value(),
         algorithm="HS256",
     )
     assert (await client.get("/auth/me", headers=bearer(expired))).status_code == 401

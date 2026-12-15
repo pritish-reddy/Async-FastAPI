@@ -9,18 +9,17 @@ from api_course.auth.exceptions import (
     InvalidSessionRequestError,
 )
 from api_course.auth.security import decode_access_token
-from api_course.auth.settings import AuthSettings, get_auth_settings
+from api_course.config import SettingsDep
 from api_course.db import DBSession
 from api_course.exceptions import PermissionDeniedError
 from api_course.users.models import User
 
 bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
-AuthConfig = Annotated[AuthSettings, Depends(get_auth_settings)]
 
 
 async def get_access_user_id(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)],
-    settings: AuthConfig,
+    settings: SettingsDep,
 ) -> int:
     if credentials is None:
         raise InvalidAccessTokenError()

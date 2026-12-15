@@ -11,19 +11,20 @@ from api_course.auth.security import (
     decode_access_token,
     refresh_token_hash,
 )
-from api_course.auth.settings import AuthSettings
+from api_course.config import Settings
 
 
 @pytest.fixture
-def auth_settings() -> AuthSettings:
-    return AuthSettings(
-        jwt_secret=SecretStr("test-only-synthetic-signing-secret"),
-        password_pepper=SecretStr("test-only-synthetic-password-pepper"),
-        cookie_secure=True,
+def auth_settings() -> Settings:
+    return Settings(
+        database_url=SecretStr("postgresql+psycopg:///unit_tests"),
+        auth_jwt_secret=SecretStr("test-only-synthetic-signing-secret"),
+        auth_password_pepper=SecretStr("test-only-synthetic-password-pepper"),
+        auth_cookie_secure=True,
     )
 
 
-def test_access_jwt_round_trip_has_fixed_lifetime(auth_settings: AuthSettings) -> None:
+def test_access_jwt_round_trip_has_fixed_lifetime(auth_settings: Settings) -> None:
     token = create_access_token(42, auth_settings)
     assert decode_access_token(token, auth_settings) == 42
 
@@ -46,7 +47,7 @@ def test_access_jwt_round_trip_has_fixed_lifetime(auth_settings: AuthSettings) -
     ],
 )
 def test_access_jwt_rejects_invalid_or_missing_claims(
-    auth_settings: AuthSettings, claim: str, new_value: object
+    auth_settings: Settings, claim: str, new_value: object
 ) -> None:
     claims = jwt.decode(
         create_access_token(42, auth_settings), options={"verify_signature": False}
@@ -56,7 +57,7 @@ def test_access_jwt_rejects_invalid_or_missing_claims(
     else:
         claims[claim] = new_value
     altered = jwt.encode(
-        claims, auth_settings.jwt_secret.get_secret_value(), algorithm="HS256"
+        claims, auth_settings.auth_secrets()[0].get_secret_value(), algorithm="HS256"
     )
     with pytest.raises(InvalidAccessTokenError):
         decode_access_token(altered, auth_settings)
@@ -66,9 +67,9 @@ def test_access_jwt_rejects_invalid_or_missing_claims(
     "kind", ["wrong-key", "wrong-algorithm", "expired", "oversized"]
 )
 def test_access_jwt_rejects_invalid_signatures_or_expiry(
-    auth_settings: AuthSettings, kind: str
+    auth_settings: Settings, kind: str
 ) -> None:
-    key = auth_settings.jwt_secret.get_secret_value()
+    key = auth_settings.auth_secrets()[0].get_secret_value()
     claims = jwt.decode(
         create_access_token(42, auth_settings), options={"verify_signature": False}
     )
@@ -101,4 +102,8 @@ def test_refresh_digest_uses_sha256() -> None:
 def test_auth_settings_require_independent_secrets() -> None:
     shared = SecretStr("synthetic-shared-secret-for-test-only")
     with pytest.raises(ValidationError, match="Use separate"):
-        AuthSettings(jwt_secret=shared, password_pepper=shared)
+        Settings(
+            database_url=SecretStr("postgresql+psycopg:///unit_tests"),
+            auth_jwt_secret=shared,
+            auth_password_pepper=shared,
+        )

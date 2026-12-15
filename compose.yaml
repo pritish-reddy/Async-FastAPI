@@ -1,0 +1,170 @@
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-api-image: &api-image
+  image: pritishreddy/async-fast-api:v1@sha256:1e726ad5ae44dd287d3b738afc2b54dc7ff69db25ab04def7e80e32ea8abc0a5
+  init: true
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  entrypoint:
+    - python
+    - -c
+    - |
+      import os
+      import sys
+      from pathlib import Path
+      from urllib.parse import quote
+
+      def read_secret(name):
+          value = (Path("/run/secrets") / name).read_text().rstrip("\r\n")
+          if not value:
+              raise SystemExit(f"Missing value for Docker secret {name}")
+          return value
+
+      user = os.environ["DB_USER"]
+      password = quote(read_secret("db_password"), safe="")
+      os.environ["DATABASE_URL"] = f"postgresql+psycopg://{user}:{password}@db:5432/api_course"
+
+      if sys.argv[1] == "uvicorn":
+          os.environ["AUTH_JWT_SECRET"] = read_secret("auth_jwt_secret")
+          os.environ["AUTH_PASSWORD_PEPPER"] = read_secret("auth_password_pepper")
+
+      os.execvp(sys.argv[1], sys.argv[1:])
+  logging: *logging
+
+services:
+  db:
+    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: api_course
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+    secrets:
+      - postgres_admin_password
+      - migration_db_password
+      - api_db_password
+    configs:
+      - source: postgres_bootstrap
+        target: /docker-entrypoint-initdb.d/10-api-course.sh
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "api_course"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 12
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *logging
+
+  migrate:
+    <<: *api-image
+    environment:
+      DB_USER: api_course_migrator
+    secrets:
+      - source: migration_db_password
+        target: db_password
+    command: ["alembic", "upgrade", "head"]
+    networks: [backend]
+    healthcheck:
+      disable: true
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *api-image
+    environment:
+      DB_USER: api_course_app
+      AUTH_COOKIE_SECURE: ${COMPOSE_AUTH_COOKIE_SECURE:-true}
+      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-[]}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    secrets:
+      - source: api_db_password
+        target: db_password
+      - auth_jwt_secret
+      - auth_password_pepper
+    command:
+      - uvicorn
+      - api_course.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+      - --timeout-graceful-shutdown
+      - "20"
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    networks: [backend, frontend]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  pgdata:
+
+networks:
+  backend:
+    internal: true
+  frontend:
+
+secrets:
+  postgres_admin_password:
+    file: ${COMPOSE_SECRETS_DIR:-./.env.compose-secrets}/postgres_admin_password
+  migration_db_password:
+    file: ${COMPOSE_SECRETS_DIR:-./.env.compose-secrets}/migration_db_password
+  api_db_password:
+    file: ${COMPOSE_SECRETS_DIR:-./.env.compose-secrets}/api_db_password
+  auth_jwt_secret:
+    file: ${COMPOSE_SECRETS_DIR:-./.env.compose-secrets}/auth_jwt_secret
+  auth_password_pepper:
+    file: ${COMPOSE_SECRETS_DIR:-./.env.compose-secrets}/auth_password_pepper
+
+configs:
+  postgres_bootstrap:
+    # The official image runs this script when it initializes a fresh volume.
+    content: |
+      (
+        set -eu
+        export MIGRATION_ROLE_PASSWORD="$$(cat /run/secrets/migration_db_password)"
+        export API_ROLE_PASSWORD="$$(cat /run/secrets/api_db_password)"
+        test -n "$$MIGRATION_ROLE_PASSWORD"
+        test -n "$$API_ROLE_PASSWORD"
+
+        psql --no-psqlrc --username postgres --dbname api_course --set ON_ERROR_STOP=1 <<'SQL'
+      \getenv migration_password MIGRATION_ROLE_PASSWORD
+      \getenv api_password API_ROLE_PASSWORD
+
+      BEGIN;
+      CREATE ROLE api_course_migrator LOGIN PASSWORD :'migration_password';
+      CREATE ROLE api_course_app LOGIN PASSWORD :'api_password';
+      ALTER DATABASE api_course OWNER TO api_course_migrator;
+      REVOKE ALL ON DATABASE api_course FROM PUBLIC;
+      GRANT CONNECT ON DATABASE api_course TO api_course_app;
+      REVOKE ALL ON SCHEMA public FROM PUBLIC;
+      GRANT USAGE ON SCHEMA public TO api_course_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE api_course_migrator IN SCHEMA public
+          GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO api_course_app;
+      ALTER DEFAULT PRIVILEGES FOR ROLE api_course_migrator IN SCHEMA public
+          GRANT USAGE ON SEQUENCES TO api_course_app;
+      COMMIT;
+      SQL
+      )
+

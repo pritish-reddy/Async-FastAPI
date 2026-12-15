@@ -21,7 +21,7 @@ from api_course.auth.security import (
     refresh_token_hash,
     verify_password,
 )
-from api_course.auth.settings import AuthSettings
+from api_course.config import Settings
 from api_course.users.models import User
 from api_course.users.schemas import UserResponse
 
@@ -34,7 +34,7 @@ class SessionGrant:
 
 
 async def register(
-    session: AsyncSession, payload: RegisterRequest, settings: AuthSettings
+    session: AsyncSession, payload: RegisterRequest, settings: Settings
 ) -> UserResponse:
     email = str(payload.email).lower()
     password_hash = await hash_password(payload.password.get_secret_value(), settings)
@@ -81,7 +81,7 @@ def _issue_refresh_token(
 
 
 async def login(
-    session: AsyncSession, payload: LoginRequest, settings: AuthSettings
+    session: AsyncSession, payload: LoginRequest, settings: Settings
 ) -> SessionGrant:
     email = str(payload.email).lower()
     async with session.begin():

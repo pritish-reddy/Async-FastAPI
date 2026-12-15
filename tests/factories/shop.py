@@ -6,7 +6,7 @@ async def seed_user(
     sessions: async_sessionmaker[AsyncSession], name: str, *, admin: bool = False
 ) -> tuple[int, dict[str, str]]:
     from api_course.auth.security import create_access_token
-    from api_course.auth.settings import get_auth_settings
+    from api_course.config import get_settings
     from api_course.users.models import User
 
     async with sessions.begin() as session:
@@ -15,7 +15,7 @@ async def seed_user(
         await session.flush()
         user_id = user.id
     return user_id, {
-        "Authorization": f"Bearer {create_access_token(user_id, get_auth_settings())}"
+        "Authorization": f"Bearer {create_access_token(user_id, get_settings())}"
     }
 
 

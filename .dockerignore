@@ -1,0 +1,27 @@
+# Local environment and credentials
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv
+.aws
+.compose.yaml
+
+# Python-generated files
+**/__pycache__
+**/*.py[oc]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.coverage
+**/.coverage.*
+**/htmlcov
+**/build
+**/dist
+**/wheels
+**/*.egg-info
+
+# Local agent and editor files
+.agents
+.codex
+**/AGENTS.md
+**/.vscode

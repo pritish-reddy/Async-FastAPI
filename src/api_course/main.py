@@ -7,9 +7,8 @@ from sqlalchemy import text
 
 from api_course.analytics.routers import router as analytics_router
 from api_course.auth.router import router as auth_router
-from api_course.auth.settings import get_auth_settings
-from api_course.config import settings
-from api_course.db import DBSession, engine
+from api_course.config import get_settings
+from api_course.db import DBSession, get_engine
 from api_course.exception_handlers import register_exception_handler
 from api_course.inventory.routers import router as inventory_router
 from api_course.orders.routers import router as order_router
@@ -19,7 +18,8 @@ from api_course.users.routers import router as user_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    get_auth_settings()
+    get_settings().auth_secrets()
+    engine = get_engine()
     try:
         yield
     finally:
@@ -30,7 +30,7 @@ app = FastAPI(title="E-commerce API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origins=get_settings().backend_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

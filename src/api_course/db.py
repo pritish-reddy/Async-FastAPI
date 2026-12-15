@@ -1,40 +1,43 @@
-import os
 from collections.abc import AsyncIterator
+from functools import lru_cache
 from typing import Annotated
 
-from dotenv import load_dotenv
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
 
+from api_course.config import get_settings
 from api_course.db_instrumentation import register_query_timing
 
-load_dotenv()
 
-DATABASE = os.environ["DATABASE_URL"]
+@lru_cache(maxsize=1)
+def get_engine() -> AsyncEngine:
+    settings = get_settings()
+    engine = create_async_engine(
+        settings.database_url.get_secret_value(),
+        pool_size=5,
+        max_overflow=10,
+        pool_pre_ping=True,
+        pool_timeout=30,
+        hide_parameters=True,
+    )
+    register_query_timing(engine.sync_engine, slow_query_ms=settings.db_slow_query_ms)
+    return engine
 
-engine = create_async_engine(
-    DATABASE,
-    pool_size=5,
-    max_overflow=10,
-    pool_pre_ping=True,
-    pool_timeout=30,
-    hide_parameters=True,
-)
 
-register_query_timing(
-    engine.sync_engine, slow_query_ms=float(os.getenv("DB_SLOW_QUERY_MS", "100"))
-)
-
-AsyncSessionLocal = async_sessionmaker(bind=engine, expire_on_commit=False)
+@lru_cache(maxsize=1)
+def get_session_factory() -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(bind=get_engine(), expire_on_commit=False)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    async with AsyncSessionLocal() as session:
+    session_factory = get_session_factory()
+    async with session_factory() as session:
         yield session
 
 
