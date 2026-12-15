@@ -1,66 +1,32 @@
-# E-commerce Backend API
+# Async FastAPI E-commerce API
 
-A FastAPI and PostgreSQL backend built as part of an async backend engineering course. The project has a local product catalog and now supports inventory management and atomic order creation.
+An e-commerce backend built with **FastAPI, async SQLAlchemy, PostgreSQL, and Psycopg 3**. The course project is complete. It takes a request from validation and authentication through checkout, database transactions, query optimization, and automated deployment checks.
 
-**Engineering checkpoint** · Lesson 9 indexes, query timing, and PostgreSQL benchmark verification are complete. [Course roadmap](COURSE_PROGRESS.md) · [Performance report](docs/performance/lesson-09.md)
+[![CI on main](https://github.com/pritish-reddy/Async-FastAPI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pritish-reddy/Async-FastAPI/actions/workflows/ci.yml)
 
-## What’s implemented
+[Run locally](#run-locally) · [Try checkout](#try-checkout) · [API reference](#api-reference) · [Learn from the code](#learn-from-the-code) · [Run the tests](#run-the-tests)
 
-- **Async database access** with a shared SQLAlchemy engine and connection pool, one session per request, and engine cleanup on shutdown.
-- **Product catalog** with literal name search, price and stock filters, validated sorting, and numbered pages of active products.
-- **Inventory management** with a zero-stock row created in the same transaction as each new product and atomic restocking with PostgreSQL upserts.
-- **Atomic checkout** with one transaction for stock deductions, the order, and its line items. Checkout uses PostgreSQL’s default `READ COMMITTED` isolation, locks active product rows, and deducts stock in ascending product ID order using conditional `UPDATE … RETURNING`.
-- **Historical prices** with server-side `Decimal` calculations and PostgreSQL `NUMERIC`. Each order item stores its unit price at checkout. Database constraints enforce unique SKUs, positive product prices and order quantities, and nonnegative stock.
-- **Related reads** with customer-scoped order details, cursor-paginated order history, historical line prices, and stock on product detail.
-- **Hybrid authentication** with short-lived Bearer JWTs, rotating PostgreSQL-backed refresh sessions, and peppered Argon2id password hashing.
-- **Sales analytics** with gross historical merchandise totals and dense product rankings for administrators.
-- **Application error responses** with a readable `detail` and a stable `error_code`, such as `DUPLICATE_SKU` or `PRODUCT_NOT_FOUND`.
-- **Alembic revisions** for the catalog, users, inventory, orders, order items, and authentication.
+## What the API does
+
+- **Catalog and inventory.** Browse and search active products, filter by price and stock, and restock as an administrator.
+- **Checkout and order history.** Deduct stock and create an order in one transaction. Each line keeps its purchase-time price. Customers can read their own orders, including paginated history.
+- **Authentication.** Sign in with a password, use a Bearer JWT for API requests, and renew it through a rotating refresh cookie backed by PostgreSQL.
+- **Sales reporting.** Administrators can review order totals, revenue based on historical item prices, and best-selling products for a date range.
 
 ## Run locally
 
-You’ll need `uv`, Python 3.15, and a running PostgreSQL instance. Use a development database and a role with permission to apply migrations.
-
-Install the locked dependencies from the repository root.
+Clone the repository and enter it.
 
 ```bash
-uv sync --locked
+git clone https://github.com/pritish-reddy/Async-FastAPI.git
+cd Async-FastAPI
 ```
 
-Create a `.env` file in the repository root. Replace the example database URL with your local values, and generate two independent secrets by running `openssl rand -hex 32` twice. Keep the file out of Git. Use `AUTH_COOKIE_SECURE=false` only for local HTTP testing. Cookies default to `Secure` over HTTPS.
+### Docker Compose
 
-```dotenv
-DATABASE_URL=postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_dev
-DB_SLOW_QUERY_MS=100
-AUTH_JWT_SECRET=<first-generated-secret>
-AUTH_PASSWORD_PEPPER=<second-generated-secret>
-AUTH_COOKIE_SECURE=false
-```
+Use Docker with Compose and OpenSSL. [`compose.yaml`](compose.yaml) starts a local PostgreSQL container, waits for it to become healthy, runs Alembic, and starts the API from a pinned published image. The `pgdata` volume holds the database.
 
-Application settings are loaded by Pydantic from `.env` in the working directory. Process environment variables take precedence, including those supplied by Docker. `BACKEND_CORS_ORIGINS` accepts a JSON array of origins and defaults to an empty list.
-
-Alembic can run with `DATABASE_URL` alone. The API requires both auth secrets at startup.
-
-Run the migration before starting the development server.
-
-```bash
-uv run alembic upgrade head
-uv run uvicorn api_course.main:app --reload
-```
-
-Use a second terminal to check database connectivity and list the public catalog. You can also explore the routes in your browser. [Swagger UI](http://127.0.0.1:8000/docs)
-
-```bash
-curl -fsS http://127.0.0.1:8000/health/db
-
-curl -fsS 'http://127.0.0.1:8000/products?search=lamp&in_stock=false&sort=price_asc&page=1&limit=10'
-```
-
-The health check returns `{"database":true}` when PostgreSQL responds.
-
-### Run locally with Docker Compose
-
-`compose.yaml` starts PostgreSQL on this machine, runs Alembic against it, and then starts the API. The `pgdata` volume holds the local data. On the first run, create separate credentials for this stack from the repository root.
+Generate the local secret files once from the repository root. The directory is Git-ignored.
 
 ```bash
 (
@@ -74,147 +40,132 @@ The health check returns `{"database":true}` when PostgreSQL responds.
 )
 ```
 
-Keep the secret files with the volume. Start the stack and check its database connection.
+Start the stack and check its database connection.
 
 ```bash
 docker compose up -d --wait
+docker compose ps -a
 curl -fsS http://127.0.0.1:8000/health/db
 ```
 
-### Sign in and try checkout in Apidog
+Expect `db` and `api` to be healthy, `migrate` to show `Exited (0)`, and the health endpoint to return `{"database":true}`. Open [local Swagger UI](http://127.0.0.1:8000/docs). If your local HTTP client drops the Secure refresh cookie, start this local stack with `COMPOSE_AUTH_COOKIE_SECURE=false docker compose up -d --wait`. Use `docker compose down` to stop the stack while retaining its volume. Keep the same secret files with that volume.
 
-1. Send `POST /auth/register` with `{"email":"shopper@example.com","password":"sample-long-passphrase"}` and save the returned user ID. Registration requires a password of 15–128 characters.
-2. Send the same JSON to `POST /auth/login` with `X-CSRF-Protection: 1`. Save `access_token` from the JSON response and let Apidog retain the `refresh_session` cookie. Use the same host across requests.
-3. Set `Authorization: Bearer <access_token>` on `GET /auth/me` and order requests. With active stock in the catalog, submit `POST /orders/{id}` using your user ID and `{"items":[{"product_id":1,"quantity":1}]}`, substituting an actual product ID. `GET /orders/{id}` uses the returned order ID.
-4. To renew the access token, send `POST /auth/refresh` with `X-CSRF-Protection: 1` and the cookie. Use the new access token and the rotated cookie. Serialize refresh requests for the same session. `POST /auth/logout` takes the same header and cookie and returns `204`.
+### Run from source with uv
 
-The access JWT lasts 10 minutes. The refresh session lasts up to 30 days from login. Its opaque cookie is `HttpOnly`, `SameSite=Strict`, and scoped to `/auth`. PostgreSQL stores token digests and detects reuse of a rotated token. Logout and replay revoke the refresh session. Access JWTs already issued can still work until their 10-minute expiry. Protected routes check the account’s current active state, and admin routes also check the current role.
+Use Python 3.15, [uv](https://docs.astral.sh/uv/getting-started/installation/), and a local PostgreSQL database. The database role running Alembic needs permission to create schema objects and install `pg_trgm`.
 
-To try admin routes locally, register a separate account and have the database operator grant it the role. For example, after signing up `admin@example.com`, run the following in your development database. Then sign in as that user and use its Bearer token to create products, add stock, and call sales analytics.
+Create a Git-ignored `.env` in the repository root. Use your own database connection and generate two independent secrets with `openssl rand -hex 32`.
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://catalog_user:local_password@127.0.0.1:5432/catalog_dev
+AUTH_JWT_SECRET=<first-generated-secret>
+AUTH_PASSWORD_PEPPER=<second-generated-secret>
+AUTH_COOKIE_SECURE=false
+```
+
+```bash
+uv sync --locked
+uv run --locked alembic upgrade head
+uv run --locked uvicorn api_course.main:app --reload
+```
+
+Pydantic reads configuration from `.env` and gives process environment variables precedence. `DB_SLOW_QUERY_MS` defaults to `100`. `BACKEND_CORS_ORIGINS` accepts a JSON array of origins and defaults to empty. The API needs both auth secrets at startup. Alembic can run with just the database URL. [Application settings](src/api_course/config.py)
+
+## Try checkout
+
+Use [Swagger UI](http://127.0.0.1:8000/docs), Apidog, or another HTTP client.
+
+1. **Register and sign in.** Send `POST /auth/register` with `{"email":"shopper@example.com","password":"sample-long-passphrase"}`. Save the returned user ID. Send the same JSON to `POST /auth/login` with `X-CSRF-Protection: 1`. Paste the returned `access_token` into Swagger’s **Authorize** dialog, or send it as `Authorization: Bearer <access_token>`. Try `GET /auth/me` to confirm the token works.
+2. **Seed the catalog as a local administrator.** Follow the setup below. With the admin token, create a product with `POST /products` using `{"name":"Desk Lamp","sku":"LAMP-001","description":null,"price":"29.95"}`. Use its returned ID in `POST /inventory` with `{"product_id":1,"available_quantity":5}`. Substitute your actual product ID.
+3. **Sign in as the shopper again.** This gives the client the shopper’s access token and refresh cookie. Call `POST /orders/{id}` with the shopper’s **user ID** in the URL and `{"items":[{"product_id":1,"quantity":2}]}` in the body. Use the actual product ID. Expect `201` and a pending order with a total of `"59.90"`. Call `GET /orders/{id}` with the returned **order ID** and check remaining stock on `GET /products/{product_id}`.
+4. **Refresh and sign out.** Keep the shopper’s `refresh_session` cookie. Call `POST /auth/refresh` with that cookie and `X-CSRF-Protection: 1`. Use the new access token and replacement cookie. Call `POST /auth/logout` with the same header and current cookie. Swagger requires you to update or clear **Authorize** yourself.
+
+### Set up a local administrator
+
+Register a separate account such as `admin@example.com`. In Compose, open the local database with `docker compose exec db psql -U postgres -d api_course`. If running from source, use your local SQL client with a database operator role. Grant the role to the account you just registered, then sign in as that account.
 
 ```sql
 UPDATE users
 SET is_admin = true
 WHERE email = 'admin@example.com'
-  AND EXISTS (SELECT 1 FROM user_credentials WHERE user_id = users.id);
+  AND EXISTS (SELECT 1 FROM user_credentials WHERE user_id = users.id)
+RETURNING id, email, is_admin;
 ```
 
-Upgrading preserves existing email-only accounts and their orders. Those accounts need a trusted password-enrollment flow before they can sign in. Use a newly registered account to try authentication locally.
+### How the session works
 
-## Deploy with Azure Container Apps and Supabase
+The access JWT lasts **10 minutes**. The refresh session has a **30-day deadline** from login. The refresh cookie is scoped to `/auth`, is `HttpOnly` and `SameSite=Strict`, and defaults to `Secure`. PostgreSQL stores a digest of each refresh token. Refresh rotates the cookie, and reuse of an old token revokes the session. Send one refresh at a time per session. Logout revokes the refresh session and clears its cookie. An access JWT issued earlier can work until its own expiry. Protected routes check the account’s current active status and admin routes check its current role.
 
-Deploy the published API image to Azure Container Apps. Configure ingress for HTTPS on container port `8000`. Azure resolves Key Vault references with a managed identity and injects the values as environment variables for Pydantic Settings. Keep `AUTH_COOKIE_SECURE=true` in Azure. [Configure Azure ingress](https://learn.microsoft.com/en-us/azure/container-apps/ingress-how-to) · [Key Vault references](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets?tabs=azure-portal)
+## API reference
 
-| Key Vault secret | Environment variable | Consumer |
+Use [Swagger UI](http://127.0.0.1:8000/docs) for request schemas, field examples, and interactive calls. The machine-readable spec is at [`/openapi.json`](http://127.0.0.1:8000/openapi.json).
+
+| Route | Access | Behavior |
 | --- | --- | --- |
-| `database-url` | `DATABASE_URL` | API. Use a Supabase PostgreSQL login scoped to the application's tables and sequences. |
-| `auth-jwt-secret` | `AUTH_JWT_SECRET` | API. Generate a separate signing secret for this deployment. |
-| `auth-password-pepper` | `AUTH_PASSWORD_PEPPER` | API. Generate a separate pepper and retain it for existing password hashes. |
-| `migration-database-url` | `DATABASE_URL` | Migration job. Use a login with schema and extension permissions. |
+| `GET /health/db` | Public | Check the PostgreSQL connection. |
+| `POST /auth/register`, `POST /users` | Public | Register an account. Passwords must be 15–128 characters. |
+| `POST /auth/login` | Credentials and CSRF header | Get an access token and a refresh cookie. |
+| `POST /auth/refresh`, `POST /auth/logout` | Refresh cookie and CSRF header | Rotate or revoke the session. Logout returns `204`. |
+| `GET /auth/me` | Bearer token | Read your profile. |
+| `GET /products`, `GET /products/{product_id}` | Public | Browse or read active products. If the stock row is absent, the product has `inventory: null`. |
+| `POST /products`, `PATCH /products/{product_id}`, `DELETE /products/{product_id}` | Admin Bearer token | Manage products. Deleting marks a product inactive and reserves its SKU. |
+| `GET /inventory`, `GET /inventory/{product_id}` | Public | List inventory with `limit` and `offset`, or look up stock for an active product. |
+| `POST /inventory` | Admin Bearer token | Add units to a product’s stock. |
+| `POST /orders/{id}` | Buyer’s Bearer token | Create a pending order for the user ID in the path. |
+| `GET /orders`, `GET /orders/{id}` | Bearer token | Read your paginated order history or the order with that ID. A missing or out-of-scope order returns `404`. |
+| `GET /admin/analytics/sales` | Admin Bearer token | Report historical merchandise revenue, order counts, and ranked products. |
 
-1. In the Supabase project's **Connect** panel, copy the PostgreSQL URL. Use **Direct** where the deployment can reach it and **Session pooler** for an IPv4-only backend. Change the scheme to `postgresql+psycopg://` and URL-encode special characters in the password. Use `sslmode=verify-full` and set `sslrootcert` to the downloaded Supabase CA certificate's path inside the container. The API connects over PostgreSQL, so you can disable the Supabase Data API when the project has no other consumers of it. [PostgreSQL connection options](https://supabase.com/docs/guides/database/connecting-to-postgres) · [Disable the Data API](https://supabase.com/docs/guides/api/securing-your-api#disable-the-data-api)
-2. In Key Vault, add the secret values. For an RBAC-enabled vault, grant the API's managed identity **Key Vault Secrets User** access to the three API secrets. Add Key Vault references in the Container App and bind them to the variables in the table. Give the migration job its own identity and access to the migration URL. [Azure secret configuration](https://learn.microsoft.com/en-us/azure/container-apps/manage-secrets?tabs=azure-portal)
-3. Run a manual Container Apps Job from the same image with the command `alembic upgrade head`. The migration creates `pg_trgm` for catalog search. Confirm the job succeeds before sending traffic to the new API. [Azure jobs](https://learn.microsoft.com/en-us/azure/container-apps/jobs) · [Catalog index migration](alembic/versions/b962ed0f4a31_index_active_product_catalog.py)
-4. Over the Azure HTTPS hostname, check `/health/db`, then test signup, login, `/auth/me`, refresh, and logout. The browser auth routes compare the request origin to the API URL, so verify that the app sees the public HTTPS scheme through ingress.
+- **Catalog.** Use `search`, `min_price`, `max_price`, `in_stock`, `sort`, `page`, and `limit`. Search is case-insensitive and treats `%` and `_` literally. Price bounds are inclusive. Use `in_stock=true` for positive stock or `in_stock=false` for zero stock or an absent stock row. Sort options are `newest`, `price_asc`, and `price_desc`. Pages start at 1. `limit` defaults to 20 and accepts up to 100.
+- **Order history.** Orders sort newest first, with ID breaking ties. Send the returned `next_cursor` as `cursor` on the next request. Keep the same `product_id` filter when reusing the cursor. Filtered orders still include all their items.
+- **Checkout errors.** A stock shortage returns `409 INSUFFICIENT_STOCK`. Duplicate product IDs return `422`. A total above `9,999,999,999.99` returns `422 ORDER_TOTAL_TOO_LARGE`. Application errors include a stable `error_code`.
+- **Sales reporting.** Use UTC dates with inclusive `start_date` and exclusive `end_date`. The range can span 1–366 days. The report includes orders with `paid`, `processing`, `shipped`, or `delivered` status. Revenue uses the stored item price times quantity before taxes, fees, discounts, or refunds. `top_n` defaults to 5 and accepts 1–100.
 
-## API endpoints
+## Learn from the code
 
-| Method | Path | Success | Behavior |
-| --- | --- | --- | --- |
-| `GET` | `/health/db` | `200` | Check PostgreSQL connectivity. |
-| `POST` | `/auth/register`, `/users` | `201` | Create an account with an email and password. |
-| `POST` | `/auth/login` | `200` | Sign in, return a Bearer JWT, and set the refresh cookie. |
-| `POST` | `/auth/refresh` | `200` | Rotate the refresh cookie and return a new access JWT. |
-| `POST` | `/auth/logout` | `204` | Revoke the refresh session and clear its cookie. |
-| `GET` | `/auth/me` | `200` | Return the authenticated user’s profile. |
-| `POST` | `/products` | `201` | Create a product as an administrator. Send `description` as text or `null`. |
-| `GET` | `/products` | `200` | Filter and sort active products. Returns `items`, `total`, `page`, `limit`, and `total_pages`. |
-| `GET` | `/products/{product_id}` | `200` | Fetch an active product and its inventory. A missing stock row appears as `inventory: null`. Missing or inactive products return `404`. |
-| `PATCH` | `/products/{product_id}` | `200` | Update supplied fields as an administrator. Send `description: null` to clear the description. An explicit `is_active: null` returns `422`. |
-| `DELETE` | `/products/{product_id}` | `200` | Mark a product inactive as an administrator. |
-| `POST` | `/inventory` | `201` | Add `available_quantity` units to the given `product_id` as an administrator. |
-| `GET` | `/inventory` | `200` | List inventory rows with `limit` and `offset`. |
-| `GET` | `/inventory/{product_id}` | `200` | Read stock for an active product. A missing stock row returns `404 INVENTORY_NOT_FOUND`. |
-| `POST` | `/orders/{id}` | `201` | Create a pending order and deduct stock atomically. The buyer ID must match the Bearer token. Each product ID may appear once. |
-| `GET` | `/orders/{id}` | `200` | Use an order ID to fetch the customer’s order with all items and their product summaries. Missing or out-of-scope orders return `404`. |
-| `GET` | `/orders` | `200` | List the customer’s orders newest first. Returns `items`, `has_more`, and `next_cursor`. Supports the `product_id` filter. |
-| `GET` | `/admin/analytics/sales` | `200` | Get gross historical sales metrics for a UTC date range. Requests require verified admin authorization. |
+Start with one request and trace it through the router, service, response schema, and database. The app is a feature-based modular monolith. Each feature owns its routes and business operations, and the app shares configuration, error handling, and database infrastructure.
 
-Soft-deleted products disappear from catalog reads, and their SKUs remain reserved by the database’s unique constraint.
-
-### Catalog and order pages
-
-- `GET /products` searches names case-insensitively and treats `%` and `_` literally. Price bounds are inclusive. Sort values are `newest` (default), `price_asc`, and `price_desc`, with product ID breaking ties. `page` starts at `1`, and `limit` defaults to `20` with a maximum of `100`. Send `in_stock=true` for positive stock or `in_stock=false` for zero stock or a missing inventory row. Omit the parameter for both. A missing inventory row appears as `null`.
-- `GET /orders` uses descending `(created_at, id)` order. Pass `next_cursor` as `cursor` to continue, keeping the same `product_id` filter. Malformed cursors and cursors from another customer or filter return `400 INVALID_ORDER_CURSOR`. The query scopes every page to the verified customer. The B-tree index on `(user_id, created_at DESC, id DESC)` supports this access pattern.
-
-### Sales reporting rules
-
-Use inclusive `start_date` and exclusive `end_date` in `YYYY-MM-DD` format. Reports group by the order's creation time at UTC day boundaries because payment and completion timestamps are unavailable. The range must span 1–366 days. Qualifying statuses are `paid`, `processing`, `shipped`, and `delivered`.
-
-Revenue sums each qualifying line’s stored `unit_price × quantity` before any adjustments for taxes, discounts, refunds, or fees. Each qualifying order counts once, and average order value rounds to two decimal places. Empty reports return zero totals and an empty ranking. `top_n` defaults to `5` and accepts 1–100. The report returns up to that many products, with dense ranks by units sold and ascending product ID deciding which products fit at a tie cutoff.
-
-The admin route returns `401` for missing or invalid authentication and `403` for a signed-in customer without the administrator role.
-
-## Project structure
-
-| Path | Responsibility |
+| Learn | Read and try |
 | --- | --- |
-| [`src/api_course/main.py`](src/api_course/main.py) | FastAPI app, lifespan, and database health endpoint |
-| [`src/api_course/db.py`](src/api_course/db.py) | Async engine, session factory, and shared ORM base |
-| [`src/api_course/auth/`](src/api_course/auth/) | Password credentials, Bearer tokens, refresh sessions, and authorization dependencies |
-| [`src/api_course/products/`](src/api_course/products/) | Product routes, schemas, model, and database operations |
-| [`src/api_course/inventory/`](src/api_course/inventory/) | Inventory model, stock adjustments, and atomic deductions |
-| [`src/api_course/orders/`](src/api_course/orders/) | Order and line-item models, checkout transaction, and API schemas |
-| [`src/api_course/analytics/`](src/api_course/analytics/) | Admin sales reporting and response schemas |
-| [`src/api_course/exception_handlers.py`](src/api_course/exception_handlers.py) | JSON responses for application errors |
-| [`src/api_course/users/`](src/api_course/users/) | User ORM model, public user schema, and registration alias |
-| [`alembic/versions/`](alembic/versions/) | Database migration revisions |
+| **Async sessions and dependency injection** | Start with [`main.py`](src/api_course/main.py), [`db.py`](src/api_course/db.py), and the [product router](src/api_course/products/routers.py). Follow `GET /products/{product_id}` from its request-scoped session to its response. |
+| **Transactions and concurrent writes** | Read the [checkout service](src/api_course/orders/services.py) and [stock deduction](src/api_course/inventory/services.py). The order operation locks active product rows in a consistent order and uses a conditional update to deduct stock. Run the [checkout concurrency tests](tests/integration/orders/test_checkout_concurrency.py) to see two buyers compete for the last unit. |
+| **Relationships, pricing, and pagination** | Compare the order detail and history queries with the [relationship-loading tests](tests/integration/orders/test_relationship_loading.py). Follow the [cursor code](src/api_course/orders/cursor.py) to see how the next page stays scoped to the customer and product filter. Change a catalog price locally and check that past order prices remain accurate. |
+| **Migrations and query plans** | Follow the [Alembic revisions](alembic/versions/) for inventory backfill and indexes. Use the [PostgreSQL benchmark report](docs/performance/lesson-09.md) to compare plans, execution time, and buffer use for different query shapes. |
+| **Authentication and failure recovery** | Read [password hashing and JWT validation](src/api_course/auth/security.py) and the [refresh transaction](src/api_course/auth/services.py). The [auth transaction tests](tests/integration/auth/test_auth_transactions.py) show how a failed rotation rolls back. |
+| **Release checks** | Read the [checkout end-to-end test](tests/e2e/test_checkout_journey.py), [Dockerfile](Dockerfile), and [CI workflow](.github/workflows/ci.yml). Trace how a source change gets tested against PostgreSQL before the image is built. |
 
-## Lesson 6 verification
+The [course notes and roadmap](COURSE_PROGRESS.md) capture earlier milestones, concepts, and exercises from the build.
 
-Manual checks on PostgreSQL confirmed that a new product gets a zero-stock row and that a concurrent duplicate SKU returns `409` with `DUPLICATE_SKU`. Two overlapping checkouts for the last unit created one order and left zero stock. A shortage on the second item rolled back the first deduction and left no order. An earlier run also verified that checkout rejected a product after waiting for its deactivation to commit.
+## Run the tests
 
-Checkout returns `409 INSUFFICIENT_STOCK` for a shortage, `404 BUYER_NOT_FOUND` for an unknown buyer, and `422 ORDER_TOTAL_TOO_LARGE` for totals above `9,999,999,999.99`. Repeated product IDs return `422` during request validation. The pytest suite exercises these guarantees alongside real PostgreSQL lock contention and rollback.
-
-## Test suite
-
-The pytest suite covers auth and permissions, catalog and inventory CRUD, customer-scoped order reads, historical pricing, analytics, database constraints, and query budgets. Concurrent requests are checked against actual PostgreSQL lock waits. The migration tests cover a fresh upgrade, legacy data preservation, an auth downgrade and re-upgrade, and schema drift. The measured read budgets include serialization and exclude the current-user lookup. [Performance measurements and index migration evidence](docs/performance/lesson-09.md)
-
-| Directory | What runs there |
-| --- | --- |
-| `tests/unit/` | Request models, password hashing, JWTs, settings, cursor rules, and other Python behavior without a database or network. |
-| `tests/integration/` | Feature-specific API, service, and PostgreSQL tests, including rollback, locking, permissions, query counts, and migrations. |
-| `tests/e2e/` | Complete user journeys through the ASGI app with independent cookie jars and real PostgreSQL. Deployment-level TLS and reverse-proxy checks belong in the hosted smoke tests. |
-| `tests/factories/` and `tests/fixtures/` | Shared test data builders and disposable database setup. |
-
-| Read | SELECTs |
-| --- | ---: |
-| Order detail | 2 |
-| Nonempty order history, with or without a product filter | 2 |
-| Empty order history or out-of-scope order lookup | 1 |
-| Product detail, including products without a stock row | 1 |
-| Nonempty catalog page | 2 |
-| Sales analytics | 1 statement |
-
-Run the fast checks without a database.
+Run the unit tests without PostgreSQL.
 
 ```bash
 uv run --locked pytest -m unit
 ```
 
-Run the full suite against a **disposable PostgreSQL instance**. Use a role with `CREATEDB` and access to the `pg_trgm` extension. The database in the URL is used to connect to the instance. The fixture creates its own temporary databases, migrates an empty template with Alembic, and gives each integration test a fresh clone. It drops those generated databases at teardown. Each API request uses an independent session. Use `--require-postgres` in CI so a missing test URL fails the run.
+For the full suite, point `API_COURSE_TEST_DATABASE_URL` at a **disposable PostgreSQL instance** with a test role that has `CREATEDB` and can install `pg_trgm`. Pytest creates a migrated template, gives each integration test a fresh database, and cleans up the databases it creates.
 
 ```bash
 API_COURSE_TEST_DATABASE_URL='postgresql+psycopg://test_user:test_password@127.0.0.1:5432/postgres' \
-  uv run --locked pytest --require-postgres -q
+  uv run --locked pytest --require-postgres
 ```
 
-With the test URL exported, run a layer with `uv run --locked pytest -m integration --require-postgres` or `uv run --locked pytest -m e2e --require-postgres`.
+The [integration suite](tests/integration/) verifies real lock contention, rollback, authorization, query budgets, and migrations. The [end-to-end suite](tests/e2e/) runs multi-step user journeys through the ASGI app. The query-budget tests count the service reads and serialization, with the authenticated user lookup excluded. The existing budgets are two SELECTs for order detail or nonempty history, one for empty history, one for product detail, and one reporting statement for sales analytics.
 
-Two strict expected failures track PostgreSQL integer overflow during restocking. One covers a submitted quantity above the column limit, and the other covers an otherwise valid increase that would push stored stock over the limit. Use `pytest --runxfail tests/integration/inventory/test_stock_limits.py` with the disposable database to verify a fix.
+## Build and deploy
+
+The [Dockerfile](Dockerfile) installs production dependencies from `uv.lock`, packages the API and migrations, and runs Uvicorn on port `8000` as a non-root user.
+
+```bash
+docker build -t api-course:local .
+```
+
+GitHub Actions runs Ruff, mypy, the full PostgreSQL-backed pytest suite, and the Docker build on pull requests to `main` and pushes to `main`. With **Wait for CI** enabled, Railway uses the workflow result to gate GitHub autodeploys. [CI workflow](.github/workflows/ci.yml) · [Railway deployment gate](https://docs.railway.com/deployments/github-autodeploys#wait-for-ci)
+
+Supply `DATABASE_URL`, `AUTH_JWT_SECRET`, and `AUTH_PASSWORD_PEPPER` to the deployed API at runtime. Use `AUTH_COOKIE_SECURE=true` with HTTPS. Apply Alembic against the deployment database with a migration role before starting the API. When TLS terminates at a reverse proxy, configure Uvicorn to trust that proxy’s forwarded scheme so the auth origin check sees the public HTTPS URL. Verify database health and the login and refresh flow on the deployed hostname. [Uvicorn proxy settings](https://uvicorn.dev/settings/)
 
 ## Current limits
 
-- For an existing development database, apply the inventory backfill revision with `uv run alembic upgrade head` to create zero-stock rows for products that lack one.
-- Password reset, email verification, and login rate limiting are pending.
-- Payments, reservation expiry, request idempotency, and reusable transaction retries are deferred.
+- Orders start as pending. Payments, fulfillment workflows, order idempotency, and stock reservation expiry are outside the completed course project.
+- Password reset, email verification, and login rate limiting are follow-up work. Legacy email-only accounts need password enrollment before signing in.
+- Two strict expected failures track inventory integer overflow. An unusually large restock can return `500` if the input or resulting stock exceeds PostgreSQL’s integer range. [Regression tests](tests/integration/inventory/test_stock_limits.py)
