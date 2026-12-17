@@ -1,0 +1,62 @@
+[
+  {
+    "sku": "FORMA-STUDIO",
+    "name": "Studio Pro Headphones",
+    "price": "16999.00",
+    "description": "Over-ear wireless headphones with soft memory foam cushions and a satin graphite finish."
+  },
+  {
+    "sku": "FORMA-FOCUS",
+    "name": "Focus X1 Camera",
+    "price": "64999.00",
+    "description": "A compact mirrorless camera with tactile controls and a brushed silver body."
+  },
+  {
+    "sku": "FORMA-POP",
+    "name": "Pop Mini Speaker",
+    "price": "4499.00",
+    "description": "A pocket-sized wireless speaker with a woven wrist loop and a bright tangerine finish."
+  },
+  {
+    "sku": "FORMA-TIME",
+    "name": "Orbit Watch",
+    "price": "12999.00",
+    "description": "A slim round smartwatch in a titanium finish with a soft, ribbed ivory strap."
+  },
+  {
+    "sku": "FORMA-KEYS",
+    "name": "Type 65 Keyboard",
+    "price": "8499.00",
+    "description": "A compact mechanical keyboard with sculpted keycaps in warm grey, ivory and orange."
+  },
+  {
+    "sku": "FORMA-BUDS",
+    "name": "Air Mini Earbuds",
+    "price": "5999.00",
+    "description": "Lightweight wireless earbuds with a matching pebble charging case in soft ivory."
+  },
+  {
+    "sku": "FORMA-RETRO",
+    "name": "Analog Home Speaker",
+    "price": "10999.00",
+    "description": "A warm brown portable speaker with a woven grille and brass controls."
+  },
+  {
+    "sku": "FORMA-PACK",
+    "name": "Daypack 18L",
+    "price": "4999.00",
+    "description": "A minimal black roll-top bag for your everyday commute, with a padded laptop sleeve."
+  },
+  {
+    "sku": "FORMA-MOUSE",
+    "name": "Glide Wireless Mouse",
+    "price": "3499.00",
+    "description": "A low-profile mouse with an aluminum finish and precision scroll wheel."
+  },
+  {
+    "sku": "FORMA-EMBER",
+    "name": "H1 Wireless Headphones",
+    "price": "21999.00",
+    "description": "Immersive over-ear sound with soft woven cushions and machined aluminum details in signature orange."
+  }
+]

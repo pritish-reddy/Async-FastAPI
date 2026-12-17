@@ -2,6 +2,8 @@
 
 An e-commerce backend built with **FastAPI, async SQLAlchemy, PostgreSQL, and Psycopg 3**. The course project is complete. It takes a request from validation and authentication through checkout, database transactions, query optimization, and automated deployment checks.
 
+The [Forma storefront](frontend/README.md) adds a Next.js shop and admin dashboard. [Preview the shop](frontend/docs/storefront.webp) or run the full local demo with `cd frontend && npm ci && npm run demo` after installing the [prerequisites](frontend/README.md#local-demo).
+
 [![CI on main](https://github.com/pritish-reddy/Async-FastAPI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pritish-reddy/Async-FastAPI/actions/workflows/ci.yml)
 
 [Run locally](#run-locally) · [Try checkout](#try-checkout) · [API reference](#api-reference) · [Learn from the code](#learn-from-the-code) · [Run the tests](#run-the-tests)

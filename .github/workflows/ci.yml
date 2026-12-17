@@ -59,3 +59,42 @@ jobs:
 
       - name: Build the production image
         run: docker build --tag "api-course-ci:$GITHUB_SHA" .
+
+  storefront:
+    name: Storefront and browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+      - name: Install locked dependencies
+        run: |
+          uv sync --project .. --locked --python 3.15
+          npm ci
+      - name: Check and build the storefront
+        run: |
+          npm run lint
+          npm run typecheck
+          npm run build
+      - name: Prepare Chromium and PostgreSQL
+        run: |
+          npx playwright install --with-deps --only-shell chromium
+          sudo apt-get install -y postgresql postgresql-contrib libpq-dev
+      - name: Test the built app with FastAPI and temporary PostgreSQL
+        run: npm test

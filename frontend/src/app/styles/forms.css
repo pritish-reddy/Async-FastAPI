@@ -1,0 +1,120 @@
+.notice {
+  text-align: center;
+  padding: 72px 10px;
+}
+.notice p,
+.notice .primary {
+  margin-top: 14px;
+}
+.notice .back {
+  margin: 20px;
+}
+.sheet,
+dialog {
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: white;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.sheet h2 {
+  margin-bottom: 20px;
+}
+.account {
+  margin: clamp(22px, 6vw, 94px) auto;
+  max-width: 455px;
+  padding: clamp(24px, 3vw, 44px);
+}
+.dialog-body .account {
+  margin: 0;
+  border: none;
+  padding: 20px 0 0;
+}
+.dialog-body .account .eyebrow {
+  display: none;
+}
+.dialog-body .account h1 {
+  font-size: 26px;
+  margin: 0 0 10px;
+}
+.account h1 {
+  margin: 14px 0 18px;
+}
+.stack {
+  display: grid;
+  gap: 18px;
+  margin-top: 26px;
+}
+.stack label,
+.field {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.stack input,
+.stack textarea,
+.stack select,
+.field input,
+.field select,
+.form-input {
+  display: block;
+  font-weight: 400;
+  border-radius: 10px;
+  background: white;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #cacac9;
+  padding: 12px;
+  font-size: 16px;
+}
+.stack textarea {
+  resize: vertical;
+  min-height: 100px;
+}
+.password {
+  position: relative;
+}
+.password input {
+  padding-right: 48px;
+}
+.password button {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  translate: 0 -50%;
+}
+.password svg {
+  width: 19px;
+}
+[role="alert"] {
+  color: #aa2f16;
+  overflow-wrap: anywhere;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+dialog {
+  width: min(450px, 93vw);
+  padding: 0;
+  border: 0;
+}
+dialog::backdrop {
+  background: #15151554;
+  backdrop-filter: blur(4px);
+}
+.dialog-body {
+  padding: 30px;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}

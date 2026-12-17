@@ -1,0 +1,144 @@
+.header {
+  height: 92px;
+  display: flex;
+  align-items: center;
+  gap: clamp(32px, 5vw, 92px);
+  position: relative;
+  z-index: 3;
+}
+.brand {
+  font-size: 33px;
+  font-weight: 800;
+  letter-spacing: -0.069em;
+  line-height: 1;
+  gap: 8px;
+}
+.header nav,
+.tools,
+.search {
+  display: flex;
+  align-items: center;
+}
+.header nav {
+  gap: clamp(24px, 2.6vw, 50px);
+  font-weight: 540;
+  position: relative;
+}
+.header nav > a,
+.categories {
+  position: relative;
+  font-size: 15px;
+  padding: 12px 0;
+}
+.header nav > a::after,
+.categories::after {
+  position: absolute;
+  content: "";
+  width: 100%;
+  height: 2px;
+  background: var(--orange);
+  bottom: 4px;
+  left: 0;
+  transform: scaleX(0);
+  transition: transform 0.17s;
+}
+.header nav > a:is(.active, :hover)::after,
+.categories:hover::after {
+  transform: scaleX(1);
+}
+.categories {
+  gap: 5px;
+}
+.dropdown {
+  display: none;
+}
+.dropdown.visible {
+  display: grid;
+  position: absolute;
+  top: 100%;
+  left: 50px;
+  padding: 10px;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px #0001;
+  border-radius: 16px;
+  min-width: 185px;
+}
+.dropdown a {
+  padding: 10px 14px;
+  border-radius: 8px;
+}
+.dropdown a:hover {
+  background: var(--paper);
+}
+.tools {
+  gap: 14px;
+  margin-left: auto;
+}
+.tools > a svg {
+  width: 23px;
+  height: 23px;
+}
+.tools i,
+.count {
+  position: absolute;
+  right: 0;
+  top: 0;
+  border-radius: 99px;
+  background: var(--orange);
+  color: white;
+}
+.tools i {
+  width: 9px;
+  height: 9px;
+  top: 5px;
+  right: 5px;
+}
+.count {
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 18px;
+  line-height: 18px;
+  padding: 0 4px;
+  right: -2px;
+}
+.avatar {
+  border-radius: 50%;
+  background: var(--ink);
+  color: white;
+  width: 30px;
+  line-height: 30px;
+  text-align: center;
+  font-weight: bold;
+}
+.search {
+  width: clamp(200px, 20vw, 330px);
+  background: #f5f5f5;
+  border-radius: 30px;
+  padding: 0 15px 0 6px;
+  margin-right: 10px;
+  color: #666;
+}
+.search button {
+  width: 40px;
+  flex-shrink: 0;
+}
+.search input {
+  border: 0;
+  min-width: 0;
+  flex: 1;
+  background: none;
+  padding: 0;
+  height: 44px;
+  font-size: 14px;
+  color: var(--ink);
+}
+.search:focus-within {
+  outline: 1px solid var(--ink);
+}
+.search input:focus {
+  outline: 0;
+}
+.mobile {
+  display: none;
+}
