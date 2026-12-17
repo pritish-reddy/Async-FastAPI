@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 
 async function signIn(page: Page, admin = false) {
   if (!admin)
@@ -403,4 +405,18 @@ test("live Desk Lamp shows its image and storefront writes refresh the catalog c
   expect(
     (await request.delete("/api/products/" + id, { headers: auth })).ok(),
   ).toBe(true);
+});
+
+test("running the starter import again preserves existing products and inventory", async ({
+  request,
+}) => {
+  const before = await (await request.get("/api/products?limit=100")).json();
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    "scripts/seed.mjs",
+    "--storefront",
+    process.env.STORE_ORIGIN!,
+  ]);
+  expect(stdout).toContain("0 added, 10 already present.");
+  const after = await (await request.get("/api/products?limit=100")).json();
+  expect(after).toEqual(before);
 });

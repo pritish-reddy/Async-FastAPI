@@ -164,7 +164,6 @@ def run(demo):
                     "UPDATE users SET is_admin=true WHERE id=%s",
                     (response.json()["id"],),
                 )
-            subprocess.run(["node", "scripts/seed.mjs"], cwd=WEB, env=test, check=True)
             web.close()
             with server(
                 "node_modules/.bin/next",
@@ -176,6 +175,17 @@ def run(demo):
                 env=frontend,
             ) as nextjs:
                 ready(nextjs, frontend["STORE_ORIGIN"])
+                subprocess.run(
+                    [
+                        "node",
+                        "scripts/seed.mjs",
+                        "--storefront",
+                        frontend["STORE_ORIGIN"],
+                    ],
+                    cwd=WEB,
+                    env=test,
+                    check=True,
+                )
                 if demo:
                     print("Local demo ready at", frontend["STORE_ORIGIN"], flush=True)
                     return nextjs.wait()

@@ -56,6 +56,22 @@ ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD="$admin_password" npm run seed
 unset admin_password
 ```
 
+## Add the starter catalog to a deployed storefront
+
+Run this once from `frontend/`. Replace the URL with the public **Next.js** domain. Use your existing store admin email and password.
+
+```bash
+(
+  read -rp 'Admin email: ' ADMIN_EMAIL
+  read -rsp 'Admin password: ' ADMIN_PASSWORD
+  printf '\n'
+  export ADMIN_EMAIL ADMIN_PASSWORD
+  npm run seed -- --storefront https://your-storefront.up.railway.app
+)
+```
+
+The command uses the deployed storefront's admin API. It adds the ten pictured products with 12 units each and skips existing SKUs without changing their stock. If the import reports that a product was created but its stock could not be confirmed, check its quantity in Store admin before restocking it.
+
 ## How a request works
 
 - [Home](src/app/page.tsx) and [product detail](src/app/products/%5Bid%5D/page.tsx) fetch public products on the server. Search, filters, sort and page live in the URL. Category shortcuts use the API’s name search. The API has no category field.
