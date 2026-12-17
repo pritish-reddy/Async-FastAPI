@@ -11,9 +11,11 @@ export const categories = [
 ] as const;
 export const stock = (item: Product) => item.inventory?.stock ?? 0;
 export const art = (product: Summary) => {
-  return Object.hasOwn(images, product.sku)
-    ? images[product.sku as keyof typeof images]
-    : null;
+  if (Object.hasOwn(images, product.sku)) {
+    return images[product.sku as keyof typeof images];
+  }
+  // Older Desk Lamp records may use a different SKU.
+  return product.name.trim().toLowerCase() === "desk lamp" ? "desk-lamp" : null;
 };
 export const date = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", {
@@ -45,5 +47,6 @@ export function href(params: Query, edits: Query = {}) {
   const next = new URLSearchParams({ ...params, page: "", ...edits });
   for (const key of Array.from(next.keys()))
     if (!next.get(key)) next.delete(key);
-  return "/?" + next.toString() + "#products";
+  const search = next.toString();
+  return (search ? "/?" + search : "/") + "#products";
 }

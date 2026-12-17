@@ -46,9 +46,16 @@ test("real catalog, featured products, price filters and saved items", async ({
   await page.getByText("Apply filters").click();
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByRole("article")).toContainText("Pop Mini");
+  await page.evaluate(() => {
+    document.documentElement.dataset.storefrontTest = "same-document";
+  });
   await page.getByLabel("Search products").fill("xyzabc");
   await page.getByLabel("Search products").press("Enter");
   await expect(page.getByText("No products found")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-storefront-test",
+    "same-document",
+  );
 });
 test("registration, multi-item checkout, refresh rotation, history, permissions and logout", async ({
   page,
@@ -336,4 +343,64 @@ test("history pages keep the purchase price after an admin reprices an item", as
   expect(
     (await request.delete("/api/products/" + id, { headers: auth })).status(),
   ).toBe(200);
+});
+
+test("live Desk Lamp shows its image and storefront writes refresh the catalog cache", async ({
+  page,
+  request,
+}) => {
+  const headers = {
+    Origin: process.env.STORE_ORIGIN!,
+    "X-CSRF-Protection": "1",
+  };
+  const login = await request.post("/api/auth/login", {
+    headers,
+    data: {
+      email: process.env.ADMIN_EMAIL,
+      password: process.env.ADMIN_PASSWORD,
+    },
+  });
+  expect(login.ok()).toBe(true);
+  const authorization = "Bearer " + (await login.json()).access_token;
+  const auth = { ...headers, Authorization: authorization };
+  const created = await request.post("/api/products", {
+    headers: auth,
+    data: {
+      sku: "LEGACY-LAMP",
+      name: "Desk Lamp",
+      price: "91.47",
+      description: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+
+  // A direct write bypasses the storefront cache invalidation.
+  const home = await request.get("/");
+  expect(await home.text()).toContain("₹91.47");
+  const updatedOutsideStore = await request.patch(
+    new URL("/products/" + id, process.env.API_ORIGIN).href,
+    { headers: { Authorization: authorization }, data: { price: "93.27" } },
+  );
+  expect(updatedOutsideStore.ok()).toBe(true);
+  expect(await (await request.get("/?sort=newest")).text()).toContain("₹91.47");
+
+  // A storefront write invalidates the cached first page immediately.
+  const updatedInStore = await request.patch("/api/products/" + id, {
+    headers: auth,
+    data: { price: "95.37" },
+  });
+  expect(updatedInStore.ok()).toBe(true);
+  await page.goto("/");
+  const lamp = page.getByRole("article").filter({ hasText: "Desk Lamp" });
+  await expect(lamp).toContainText("₹95.37");
+  const photo = lamp.locator('img[src="/images/desk-lamp.webp"]');
+  await expect(photo).toBeVisible();
+  await expect
+    .poll(() => photo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+
+  expect(
+    (await request.delete("/api/products/" + id, { headers: auth })).ok(),
+  ).toBe(true);
 });

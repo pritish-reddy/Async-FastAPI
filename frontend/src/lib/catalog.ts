@@ -1,9 +1,10 @@
 import { backend } from "./backend";
 import { samples } from "./samples";
 import type { Catalog } from "./types";
-import { stock, type Query } from "./store";
+import { categories, stock, type Query } from "./store";
 
 export const limit = 12;
+export const CATALOG_TAG = "public-catalog";
 export function filters(params: Record<string, string | string[] | undefined>) {
   const query: Query = {};
   for (const [key, value] of Object.entries(params)) {
@@ -41,17 +42,27 @@ function preview(q: Query): Catalog {
     );
   return { items, total: items.length, page: 1, total_pages: 1, limit };
 }
-export async function read(path: string) {
+export async function read(path: string, cacheCatalog = false) {
   return fetch(backend() + path, {
-    cache: "no-store",
+    ...(cacheCatalog
+      ? { next: { revalidate: 15, tags: [CATALOG_TAG] } }
+      : { cache: "no-store" }),
     signal: AbortSignal.timeout(6000),
     redirect: "error",
   }).catch(() => null);
 }
 export async function catalogPage(q: Query): Promise<Catalog | null> {
-  const res = await read(
-    "/products?" + new URLSearchParams({ ...q, limit: String(limit) }),
-  );
+  const { page, sort, search, ...filters } = q;
+  // Cache a bounded set of first-page views, including category shortcuts.
+  const cacheCatalog =
+    (!page || page === "1") &&
+    (!search || categories.some(([, term]) => term === search)) &&
+    Object.keys(filters).length === 0;
+  const params = new URLSearchParams({ ...q, limit: String(limit) });
+  if (page === "1") params.delete("page");
+  if (sort === "newest") params.delete("sort");
+  params.sort();
+  const res = await read("/products?" + params, cacheCatalog);
   if (!res && previewEnabled()) return preview(q);
   if (!res?.ok) return null;
   return res.json();

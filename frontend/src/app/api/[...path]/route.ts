@@ -1,5 +1,7 @@
+import { revalidateTag } from "next/cache";
 import { NextRequest } from "next/server";
 import { backend } from "@/lib/backend";
+import { CATALOG_TAG } from "@/lib/catalog";
 
 const routes: Record<string, RegExp> = {
   GET: /^\/(auth\/me|orders(\/\d+)?|products(\/\d+)?|inventory(\/\d+)?|admin\/analytics\/sales|health\/db)$/,
@@ -89,6 +91,13 @@ async function proxy(req: NextRequest) {
     if (result.status >= 500) {
       await result.body?.cancel();
       return failure("The store could not complete this request.", 502);
+    }
+    if (
+      result.ok &&
+      req.method !== "GET" &&
+      /^\/(products(\/\d+)?|inventory|orders\/\d+)$/.test(path)
+    ) {
+      revalidateTag(CATALOG_TAG, { expire: 0 });
     }
     return new Response(result.body, {
       status: result.status,

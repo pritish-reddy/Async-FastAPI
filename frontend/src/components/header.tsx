@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Form from "next/form";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -114,7 +115,7 @@ export function Header() {
         >
           <Search />
         </button>
-        <form
+        <Form
           action="/#products"
           className={open === "search" ? "search expanded" : "search"}
           role="search"
@@ -130,7 +131,7 @@ export function Header() {
             name="search"
             maxLength={200}
           />
-        </form>
+        </Form>
         <Link href="/saved" className="icon" aria-label="Saved items">
           <Heart />
           {saved.length > 0 && <i />}
